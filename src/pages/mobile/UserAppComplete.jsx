@@ -1,30 +1,11 @@
-import { useEffect, useState } from 'react'
-import { FiHome, FiMapPin, FiUser, FiClock, FiStar, FiPhone, FiMessageSquare, FiCreditCard, FiSmartphone, FiCheckCircle, FiNavigation, FiArrowRight, FiMenu, FiBell, FiSearch, FiHeart, FiShield } from 'react-icons/fi'
-import { MdOutlineLocalTaxi, MdDeliveryDining, MdOutlinePayments } from 'react-icons/md'
-import { MapContainer, TileLayer, Marker, useMap } from 'react-leaflet'
-import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
-
-import icon from 'leaflet/dist/images/marker-icon.png'
-import iconShadow from 'leaflet/dist/images/marker-shadow.png'
-
-let DefaultIcon = L.icon({ iconUrl: icon, shadowUrl: iconShadow, iconSize: [25, 41], iconAnchor: [12, 41] })
-L.Marker.prototype.options.icon = DefaultIcon
+import { useState } from 'react'
+import { FiHome, FiMapPin, FiUser, FiClock, FiStar, FiPhone, FiCreditCard, FiArrowRight, FiBell, FiNavigation, FiHeart, FiShield } from 'react-icons/fi'
+import { MdOutlineLocalTaxi, MdDeliveryDining } from 'react-icons/md'
 
 const ACCENT = '#22c55e'
 const DARK = '#1a1d2e'
 const BG = '#f5f7fb'
 const ORANGE = '#f59e0b'
-
-const userIcon = new L.Icon({
-  iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-blue.png',
-  shadowUrl: iconShadow, iconSize: [25, 41], iconAnchor: [12, 41]
-})
-
-const driverIcon = new L.Icon({
-  iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-green.png',
-  shadowUrl: iconShadow, iconSize: [25, 41], iconAnchor: [12, 41]
-})
 
 const MOCK_DATA = {
   user: {
@@ -37,10 +18,6 @@ const MOCK_DATA = {
       { name: 'Travail', address: 'Plateau, Dakar' },
     ]
   },
-  recentDrivers: [
-    { id: 1, name: 'Amadou D.', rating: 4.8, vehicle: 'Moto Yamaha', plate: 'DK-2023-A', photo: 'AD' },
-    { id: 2, name: 'Fatou N.', rating: 4.9, vehicle: 'Moto Honda', plate: 'DK-2022-B', photo: 'FN' },
-  ],
   promotions: [
     { code: 'BIENVENUE', discount: '20%', desc: 'Sur votre première course' },
     { code: 'WEEKEND', discount: '15%', desc: 'Ce week-end uniquement' },
@@ -48,13 +25,59 @@ const MOCK_DATA = {
   rideHistory: [
     { id: 'LIV-2849', from: 'Médina', to: 'Plateau', price: 1200, date: '21 Mars', status: 'completed', driver: 'Amadou D.' },
     { id: 'LIV-2845', from: 'Ouakam', to: 'Almadies', price: 2000, date: '19 Mars', status: 'completed', driver: 'Fatou N.' },
+    { id: 'LIV-2830', from: 'Yoff', to: 'Sacré-Cœur', price: 1800, date: '15 Mars', status: 'completed', driver: 'Moussa K.' },
   ]
 }
 
-function MapCenter({ position }) {
-  const map = useMap()
-  useEffect(() => { map.setView(position, 14) }, [position, map])
-  return null
+/* ── Carte SVG simulée (pas de dépendance réseau) ── */
+function FakeMap() {
+  return (
+    <div style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden', background: '#e8f4e8' }}>
+      <svg width="100%" height="100%" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice">
+        {/* fond */}
+        <rect width="400" height="300" fill="#e8f4e8" />
+        {/* blocs quartiers */}
+        <rect x="30" y="20" width="80" height="50" rx="4" fill="#d4edda" stroke="#b8dfc6" strokeWidth="1" />
+        <rect x="130" y="10" width="60" height="40" rx="4" fill="#d4edda" stroke="#b8dfc6" strokeWidth="1" />
+        <rect x="210" y="30" width="90" height="60" rx="4" fill="#d4edda" stroke="#b8dfc6" strokeWidth="1" />
+        <rect x="310" y="20" width="70" height="45" rx="4" fill="#d4edda" stroke="#b8dfc6" strokeWidth="1" />
+        <rect x="20" y="100" width="70" height="55" rx="4" fill="#d4edda" stroke="#b8dfc6" strokeWidth="1" />
+        <rect x="110" y="90" width="85" height="65" rx="4" fill="#d4edda" stroke="#b8dfc6" strokeWidth="1" />
+        <rect x="215" y="110" width="75" height="50" rx="4" fill="#d4edda" stroke="#b8dfc6" strokeWidth="1" />
+        <rect x="305" y="95" width="80" height="60" rx="4" fill="#d4edda" stroke="#b8dfc6" strokeWidth="1" />
+        <rect x="40" y="185" width="90" height="50" rx="4" fill="#d4edda" stroke="#b8dfc6" strokeWidth="1" />
+        <rect x="150" y="175" width="70" height="55" rx="4" fill="#d4edda" stroke="#b8dfc6" strokeWidth="1" />
+        <rect x="240" y="185" width="80" height="50" rx="4" fill="#d4edda" stroke="#b8dfc6" strokeWidth="1" />
+        <rect x="335" y="175" width="55" height="55" rx="4" fill="#d4edda" stroke="#b8dfc6" strokeWidth="1" />
+        {/* routes horizontales */}
+        <rect x="0" y="75" width="400" height="18" fill="#fff" opacity="0.7" />
+        <rect x="0" y="160" width="400" height="18" fill="#fff" opacity="0.7" />
+        <rect x="0" y="248" width="400" height="14" fill="#fff" opacity="0.7" />
+        {/* routes verticales */}
+        <rect x="100" y="0" width="14" height="300" fill="#fff" opacity="0.7" />
+        <rect x="200" y="0" width="14" height="300" fill="#fff" opacity="0.7" />
+        <rect x="300" y="0" width="14" height="300" fill="#fff" opacity="0.7" />
+        {/* marqueur utilisateur (centre) */}
+        <circle cx="207" cy="150" r="14" fill={ACCENT} opacity="0.25" />
+        <circle cx="207" cy="150" r="7" fill={ACCENT} />
+        <circle cx="207" cy="150" r="3" fill="#fff" />
+        {/* conducteurs proches */}
+        <text x="140" y="130" fontSize="18" textAnchor="middle">🚕</text>
+        <text x="280" y="120" fontSize="18" textAnchor="middle">🚕</text>
+        <text x="160" y="200" fontSize="18" textAnchor="middle">🚕</text>
+      </svg>
+      {/* badge "En direct" */}
+      <div style={{
+        position: 'absolute', top: 10, right: 10,
+        background: '#fff', borderRadius: 20, padding: '4px 10px',
+        display: 'flex', alignItems: 'center', gap: 5,
+        boxShadow: '0 2px 8px rgba(0,0,0,0.15)', fontSize: 11, fontWeight: 700
+      }}>
+        <div style={{ width: 6, height: 6, borderRadius: '50%', background: ACCENT }} />
+        3 conducteurs proches
+      </div>
+    </div>
+  )
 }
 
 function BottomTab({ icon, label, active, onClick }) {
@@ -70,12 +93,10 @@ function BottomTab({ icon, label, active, onClick }) {
   )
 }
 
-// Écran d'accueil avec carte
 function HomeTab({ onBookRide }) {
   const [pickup, setPickup] = useState('')
   const [destination, setDestination] = useState('')
   const [selectedService, setSelectedService] = useState('taxi')
-  const [userPos] = useState([14.7167, -17.4677])
   const [showBooking, setShowBooking] = useState(false)
 
   const services = [
@@ -86,7 +107,7 @@ function HomeTab({ onBookRide }) {
 
   const handleBook = () => {
     if (!pickup || !destination) {
-      alert('Veuillez entrer le point de départ et la destination')
+      alert("Veuillez entrer le point de départ et la destination")
       return
     }
     setShowBooking(true)
@@ -94,20 +115,13 @@ function HomeTab({ onBookRide }) {
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-      {/* Carte plein écran */}
-      <div style={{ flex: 1, position: 'relative' }}>
-        <MapContainer center={userPos} zoom={14} style={{ height: '100%', width: '100%' }} zoomControl={false}>
-          <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-          <MapCenter position={userPos} />
-          <Marker position={userPos} icon={userIcon}>
-            <Popup>Votre position</Popup>
-          </Marker>
-        </MapContainer>
-
+      {/* Carte */}
+      <div style={{ flex: 1, position: 'relative', minHeight: 200 }}>
+        <FakeMap />
         {/* Header overlay */}
         <div style={{
           position: 'absolute', top: 0, left: 0, right: 0,
-          padding: '16px', background: 'linear-gradient(to bottom, rgba(0,0,0,0.5), transparent)',
+          padding: '16px', background: 'linear-gradient(to bottom, rgba(0,0,0,0.45), transparent)',
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -132,13 +146,12 @@ function HomeTab({ onBookRide }) {
         </div>
       </div>
 
-      {/* Panneau de réservation */}
+      {/* Panneau réservation */}
       <div style={{
         background: '#fff', borderRadius: '24px 24px 0 0',
         padding: '20px', boxShadow: '0 -4px 20px rgba(0,0,0,0.1)',
         marginTop: '-20px', position: 'relative', zIndex: 10
       }}>
-        {/* Champs de saisie */}
         <div style={{ marginBottom: 16 }}>
           <div style={{
             display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px',
@@ -147,7 +160,7 @@ function HomeTab({ onBookRide }) {
             <div style={{ width: 10, height: 10, borderRadius: '50%', background: ACCENT }} />
             <input
               type="text"
-              placeholder="D'où partez-vous?"
+              placeholder="D'où partez-vous ?"
               value={pickup}
               onChange={(e) => setPickup(e.target.value)}
               style={{ flex: 1, border: 'none', background: 'transparent', fontSize: 14, outline: 'none' }}
@@ -161,7 +174,7 @@ function HomeTab({ onBookRide }) {
             <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#ef4444' }} />
             <input
               type="text"
-              placeholder="Où allez-vous?"
+              placeholder="Où allez-vous ?"
               value={destination}
               onChange={(e) => setDestination(e.target.value)}
               style={{ flex: 1, border: 'none', background: 'transparent', fontSize: 14, outline: 'none' }}
@@ -171,7 +184,7 @@ function HomeTab({ onBookRide }) {
         </div>
 
         {/* Services */}
-        <div style={{ display: 'flex', gap: 10, marginBottom: 16, overflowX: 'auto' }}>
+        <div style={{ display: 'flex', gap: 10, marginBottom: 16, overflowX: 'auto', paddingBottom: 4 }}>
           {services.map(service => (
             <button
               key={service.id}
@@ -191,7 +204,6 @@ function HomeTab({ onBookRide }) {
           ))}
         </div>
 
-        {/* Bouton réserver */}
         <button
           onClick={handleBook}
           style={{
@@ -205,27 +217,24 @@ function HomeTab({ onBookRide }) {
         </button>
       </div>
 
-      {/* Modal de recherche de chauffeur */}
+      {/* Modal recherche chauffeur */}
       {showBooking && (
         <div style={{
           position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
           background: 'rgba(0,0,0,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center',
           zIndex: 1000, padding: 20
         }}>
-          <div style={{ background: '#fff', borderRadius: 20, padding: 32, textAlign: 'center', maxWidth: 300 }}>
+          <div style={{ background: '#fff', borderRadius: 20, padding: 32, textAlign: 'center', maxWidth: 300, width: '100%' }}>
             <div style={{
               width: 80, height: 80, borderRadius: '50%',
               border: `4px solid ${ACCENT}`, borderTopColor: 'transparent',
               margin: '0 auto 20px', animation: 'spin 1s linear infinite'
             }} />
             <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-            <h3 style={{ margin: '0 0 8px' }}>Recherche de chauffeur...</h3>
+            <h3 style={{ margin: '0 0 8px' }}>Recherche en cours...</h3>
             <p style={{ color: '#64748b', fontSize: 14, marginBottom: 20 }}>Un chauffeur sera bientôt disponible</p>
             <button
-              onClick={() => {
-                setShowBooking(false)
-                onBookRide?.()
-              }}
+              onClick={() => { setShowBooking(false); onBookRide?.() }}
               style={{
                 padding: '12px 24px', borderRadius: 10,
                 background: ACCENT, color: '#fff', border: 'none',
@@ -241,45 +250,31 @@ function HomeTab({ onBookRide }) {
   )
 }
 
-// Écran activité/historique
 function ActivityTab() {
-  const [activeTab, setActiveTab] = useState('upcoming')
-
+  const [activeTab, setActiveTab] = useState('completed')
   return (
-    <div style={{ padding: '16px' }}>
+    <div style={{ padding: '16px', overflowY: 'auto', height: '100%' }}>
       <h2 style={{ fontSize: 20, margin: '0 0 16px' }}>Vos courses</h2>
-
-      {/* Tabs */}
       <div style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
-        {[
-          { id: 'upcoming', label: 'À venir' },
-          { id: 'completed', label: 'Terminées' },
-          { id: 'cancelled', label: 'Annulées' }
-        ].map(tab => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            style={{
-              flex: 1, padding: '10px', borderRadius: 10,
-              background: activeTab === tab.id ? ACCENT : '#f1f5f9',
-              color: activeTab === tab.id ? '#fff' : '#64748b',
-              border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer'
-            }}
-          >{tab.label}</button>
+        {[{ id: 'upcoming', label: 'À venir' }, { id: 'completed', label: 'Terminées' }, { id: 'cancelled', label: 'Annulées' }].map(t => (
+          <button key={t.id} onClick={() => setActiveTab(t.id)} style={{
+            flex: 1, padding: '10px', borderRadius: 10,
+            background: activeTab === t.id ? ACCENT : '#f1f5f9',
+            color: activeTab === t.id ? '#fff' : '#64748b',
+            border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer'
+          }}>{t.label}</button>
         ))}
       </div>
-
-      {/* Liste des courses */}
-      {MOCK_DATA.rideHistory.map((ride, i) => (
+      {activeTab === 'completed' && MOCK_DATA.rideHistory.map((ride, i) => (
         <div key={i} style={{
           background: '#fff', borderRadius: 16, padding: 16, marginBottom: 12,
           boxShadow: '0 2px 8px rgba(0,0,0,0.05)'
         }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
             <span style={{ fontSize: 12, fontWeight: 700, color: ACCENT }}>{ride.id}</span>
             <span style={{ fontSize: 11, color: '#94a3b8' }}>{ride.date}</span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
             <div style={{ width: 8, height: 8, borderRadius: '50%', background: ACCENT }} />
             <span style={{ fontSize: 13 }}>{ride.from}</span>
           </div>
@@ -287,35 +282,31 @@ function ActivityTab() {
             <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#ef4444' }} />
             <span style={{ fontSize: 13 }}>{ride.to}</span>
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 12, borderTop: '1px solid #f1f5f9' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <div style={{
-                width: 32, height: 32, borderRadius: '50%',
-                background: BG, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: 12, fontWeight: 700
-              }}>{ride.driver.split(' ').map(n => n[0]).join('')}</div>
-              <span style={{ fontSize: 12 }}>{ride.driver}</span>
-            </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 10, borderTop: '1px solid #f1f5f9' }}>
+            <span style={{ fontSize: 12 }}>🚗 {ride.driver}</span>
             <span style={{ fontSize: 14, fontWeight: 700 }}>{ride.price} FCFA</span>
           </div>
         </div>
       ))}
+      {activeTab !== 'completed' && (
+        <div style={{ textAlign: 'center', padding: '40px 20px', color: '#94a3b8' }}>
+          <MdOutlineLocalTaxi size={48} color="#e2e8f0" />
+          <p style={{ marginTop: 12 }}>Aucune course dans cette catégorie</p>
+        </div>
+      )}
     </div>
   )
 }
 
-// Écran profil
 function ProfileTab() {
   const menuItems = [
     { icon: <FiCreditCard size={20} />, label: 'Moyens de paiement', value: 'Orange Money, Wave' },
     { icon: <FiHeart size={20} />, label: 'Adresses favorites', value: '2 enregistrées' },
-    { icon: <FiShield size={20} />, label: 'Sécurité', value: 'Vérifié' },
+    { icon: <FiShield size={20} />, label: 'Sécurité', value: 'Vérifié ✓' },
     { icon: <FiPhone size={20} />, label: 'Support', value: '24/7' },
   ]
-
   return (
-    <div style={{ padding: '16px' }}>
-      {/* Header profil */}
+    <div style={{ padding: '16px', overflowY: 'auto', height: '100%' }}>
       <div style={{
         background: `linear-gradient(135deg, ${DARK}, #2d1f5e)`,
         borderRadius: 20, padding: '24px', color: '#fff', textAlign: 'center', marginBottom: 20
@@ -323,14 +314,14 @@ function ProfileTab() {
         <div style={{
           width: 80, height: 80, borderRadius: '50%',
           background: ACCENT, display: 'flex', alignItems: 'center', justifyContent: 'center',
-          margin: '0 auto 12px', fontSize: 28, fontWeight: 800
+          margin: '0 auto 12px', fontSize: 28, fontWeight: 800, color: '#fff'
         }}>AD</div>
         <div style={{ fontSize: 20, fontWeight: 700 }}>{MOCK_DATA.user.name}</div>
         <div style={{ fontSize: 12, opacity: 0.6, marginTop: 4 }}>{MOCK_DATA.user.phone}</div>
         <div style={{ display: 'flex', justifyContent: 'center', gap: 24, marginTop: 16 }}>
           <div style={{ textAlign: 'center' }}>
             <div style={{ fontSize: 20, fontWeight: 800 }}>{MOCK_DATA.user.rating}</div>
-            <div style={{ fontSize: 10, opacity: 0.6 }}>Note</div>
+            <div style={{ fontSize: 10, opacity: 0.6 }}>Note ⭐</div>
           </div>
           <div style={{ textAlign: 'center' }}>
             <div style={{ fontSize: 20, fontWeight: 800 }}>{MOCK_DATA.user.rides}</div>
@@ -338,8 +329,6 @@ function ProfileTab() {
           </div>
         </div>
       </div>
-
-      {/* Menu */}
       {menuItems.map((item, i) => (
         <button key={i} style={{
           width: '100%', display: 'flex', alignItems: 'center', gap: 16,
@@ -354,10 +343,8 @@ function ProfileTab() {
           <FiArrowRight size={16} color="#94a3b8" />
         </button>
       ))}
-
-      {/* Promotions */}
       <div style={{ marginTop: 20 }}>
-        <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>Promotions</div>
+        <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>Promotions actives</div>
         {MOCK_DATA.promotions.map((promo, i) => (
           <div key={i} style={{
             background: '#fef3c7', borderRadius: 12, padding: 12,
@@ -412,18 +399,17 @@ export default function UserAppComplete() {
 
   return (
     <div style={{
-      maxWidth: 430, margin: '0 auto', minHeight: '100vh',
-      background: BG, display: 'flex', flexDirection: 'column',
+      maxWidth: 430, margin: '0 auto', height: '100vh',
+      background: BG, display: 'flex', flexDirection: 'column', overflow: 'hidden'
     }}>
       <div style={{ flex: 1, overflow: 'hidden' }}>
         {tab === 'home' && <HomeTab onBookRide={() => setTab('activity')} />}
         {tab === 'activity' && <ActivityTab />}
         {tab === 'profile' && <ProfileTab />}
       </div>
-
       <div style={{
         background: '#fff', borderTop: '1px solid #e2e8f0',
-        display: 'flex', padding: '4px 0 8px',
+        display: 'flex', padding: '4px 0 8px', flexShrink: 0
       }}>
         <BottomTab icon={<FiHome size={22} />} label="Accueil" active={tab === 'home'} onClick={() => setTab('home')} />
         <BottomTab icon={<FiClock size={22} />} label="Activité" active={tab === 'activity'} onClick={() => setTab('activity')} />
