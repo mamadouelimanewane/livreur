@@ -10,6 +10,7 @@ import { getQuickMessages, sendMessage } from '../../services/api/chatService'
 import { isOnline, onNetworkChange } from '../../services/api/offlineCacheService'
 import { t, setLanguage, getLanguage, LANGUAGES } from '../../services/api/i18nService'
 import { createRideRequest } from '../../services/api/realtimeService'
+import { checkGPSPermission, requestGPSPermission, getCurrentPosition, watchPosition as gpsWatchPosition } from '../../services/api/gpsService'
 
 // Fix leaflet icons
 import iconUrl from 'leaflet/dist/images/marker-icon.png'
@@ -219,15 +220,24 @@ function HomeTab({ onBookRide }) {
   const drivers = useFakeDrivers(userPos, service)
   const services = Object.values(SERVICE_TYPES)
 
-  // GPS
+  // GPS via gpsService (Capacitor sur Android, navigator.geolocation sur web)
   useEffect(() => {
-    if (!navigator.geolocation) return
-    navigator.geolocation.getCurrentPosition(
-      p => { const pos = [p.coords.latitude, p.coords.longitude]; setUserPos(pos); setPickupPos(pos); setPickup('📍 ' + t('home') + ' (GPS)'); setGpsOk(true) },
-      () => { setPickupPos(DAKAR); setPickup('Sacré-Cœur, Dakar') },
-      { enableHighAccuracy: true, timeout: 8000 }
-    )
-    return onNetworkChange(setOnline)
+    let mounted = true
+    getCurrentPosition().then(pos => {
+      if (!mounted) return
+      if (pos) {
+        const arr = [pos.lat, pos.lng]
+        setUserPos(arr)
+        setPickupPos(arr)
+        setPickup('📍 Ma position (GPS)')
+        setGpsOk(true)
+      } else {
+        setPickupPos(DAKAR)
+        setPickup('Sacré-Cœur, Dakar')
+      }
+    })
+    const unsub = onNetworkChange(setOnline)
+    return () => { mounted = false; unsub?.() }
   }, [])
 
   // Itinéraire
@@ -560,14 +570,14 @@ export default function UserAppComplete() {
 
   useEffect(() => onNetworkChange(setOnline), [])
 
-  const requestGPS = () => {
+  const requestGPS = async () => {
     setGpsStep('gps_request')
-    if (!navigator.geolocation) { setGpsStep('app'); return }
-    navigator.geolocation.getCurrentPosition(
-      () => setGpsStep('app'),
-      () => setGpsStep('app'),
-      { enableHighAccuracy: true, timeout: 10000 }
-    )
+    // Vérifie d'abord si la permission est déjà accordée
+    const existing = await checkGPSPermission()
+    if (existing === 'granted') {
+      setGpsStep('app')
+    }
+    // Sinon on attend que l'utilisateur tape le bouton sur l'écran GPS
   }
 
   if (gpsStep === 'splash') {
@@ -620,14 +630,11 @@ export default function UserAppComplete() {
           ))}
         </div>
         <button
-          onClick={() => {
-            if (navigator.geolocation) {
-              navigator.geolocation.getCurrentPosition(
-                () => setGpsStep('app'),
-                () => setGpsStep('app'),
-                { enableHighAccuracy: true, timeout: 12000 }
-              )
-            } else { setGpsStep('app') }
+          onClick={async () => {
+            // Déclenche la vraie popup Android via Capacitor Geolocation
+            const status = await requestGPSPermission()
+            // Quelle que soit la réponse, on passe à l'app
+            setGpsStep('app')
           }}
           style={{ width:'100%', maxWidth:320, padding:'17px 0', borderRadius:32, background:'#fff', color:ACCENT, border:'none', fontSize:16, fontWeight:800, cursor:'pointer', boxShadow:'0 8px 28px rgba(0,0,0,.25)', marginBottom:12 }}
         >
