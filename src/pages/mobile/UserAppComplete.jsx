@@ -555,11 +555,22 @@ function ProfileTab() {
 export default function UserAppComplete() {
   const [tab, setTab]           = useState('home')
   const [showSplash, setShowSplash] = useState(true)
+  const [gpsStep, setGpsStep]   = useState('splash') // 'splash' | 'gps_request' | 'app'
   const [online, setOnline]     = useState(isOnline())
 
   useEffect(() => onNetworkChange(setOnline), [])
 
-  if (showSplash) {
+  const requestGPS = () => {
+    setGpsStep('gps_request')
+    if (!navigator.geolocation) { setGpsStep('app'); return }
+    navigator.geolocation.getCurrentPosition(
+      () => setGpsStep('app'),
+      () => setGpsStep('app'),
+      { enableHighAccuracy: true, timeout: 10000 }
+    )
+  }
+
+  if (gpsStep === 'splash') {
     return (
       <div style={{ minHeight:'100vh', background:`linear-gradient(160deg,${ACCENT} 0%,#16a34a 60%,#166534 100%)`, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', padding:32, color:'#fff', textAlign:'center' }}>
         <div style={{ width:110, height:110, borderRadius:28, background:'rgba(255,255,255,.2)', display:'flex', alignItems:'center', justifyContent:'center', marginBottom:24 }}>
@@ -578,9 +589,60 @@ export default function UserAppComplete() {
             <button key={l.code} onClick={() => setLanguage(l.code)} style={{ padding:'5px 12px', borderRadius:20, border:'1px solid rgba(255,255,255,.4)', background:'transparent', color:'#fff', fontSize:12, cursor:'pointer' }}>{l.flag} {l.label}</button>
           ))}
         </div>
-        <button onClick={() => setShowSplash(false)} style={{ marginTop:36, padding:'17px 56px', borderRadius:32, background:'#fff', color:ACCENT, border:'none', fontSize:17, fontWeight:800, cursor:'pointer', boxShadow:'0 8px 24px rgba(0,0,0,.2)' }}>
+        <button onClick={requestGPS} style={{ marginTop:36, padding:'17px 56px', borderRadius:32, background:'#fff', color:ACCENT, border:'none', fontSize:17, fontWeight:800, cursor:'pointer', boxShadow:'0 8px 24px rgba(0,0,0,.2)' }}>
           {t('start')}
         </button>
+      </div>
+    )
+  }
+
+  if (gpsStep === 'gps_request') {
+    return (
+      <div style={{ minHeight:'100vh', background:`linear-gradient(160deg,${ACCENT} 0%,#16a34a 60%,#166534 100%)`, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', padding:32, color:'#fff', textAlign:'center' }}>
+        <div style={{ width:120, height:120, borderRadius:'50%', background:'rgba(255,255,255,.15)', display:'flex', alignItems:'center', justifyContent:'center', marginBottom:28, border:'3px solid rgba(255,255,255,.4)' }}>
+          <FiMapPin size={52} />
+        </div>
+        <h2 style={{ fontSize:24, margin:'0 0 12px', fontWeight:900 }}>Activer la localisation</h2>
+        <p style={{ fontSize:14, opacity:.9, lineHeight:1.7, maxWidth:280, margin:'0 auto 28px' }}>
+          LiviGo a besoin de votre position GPS pour trouver les conducteurs proches et calculer votre itinéraire.
+        </p>
+        <div style={{ background:'rgba(255,255,255,.12)', borderRadius:16, padding:'16px 20px', marginBottom:28, width:'100%', maxWidth:320, textAlign:'left' }}>
+          {[
+            { icon:'📍', text:'Afficher votre position sur la carte' },
+            { icon:'🚕', text:'Trouver les conducteurs proches' },
+            { icon:"MAP", text:"Calculer votre itineraire" },
+            { icon:'🔒', text:'Position non stockee sans course active' },
+          ].map((item, i) => (
+            <div key={i} style={{ display:'flex', alignItems:'center', gap:12, marginBottom: i < 3 ? 12 : 0 }}>
+              <span style={{ fontSize:20 }}>{item.icon}</span>
+              <span style={{ fontSize:13, opacity:.95, lineHeight:1.4 }}>{item.text}</span>
+            </div>
+          ))}
+        </div>
+        <button
+          onClick={() => {
+            if (navigator.geolocation) {
+              navigator.geolocation.getCurrentPosition(
+                () => setGpsStep('app'),
+                () => setGpsStep('app'),
+                { enableHighAccuracy: true, timeout: 12000 }
+              )
+            } else { setGpsStep('app') }
+          }}
+          style={{ width:'100%', maxWidth:320, padding:'17px 0', borderRadius:32, background:'#fff', color:ACCENT, border:'none', fontSize:16, fontWeight:800, cursor:'pointer', boxShadow:'0 8px 28px rgba(0,0,0,.25)', marginBottom:12 }}
+        >
+          <FiNavigation size={18} style={{ verticalAlign:'middle', marginRight:8 }} />
+          Autoriser la localisation
+        </button>
+        <button
+          onClick={() => setGpsStep('app')}
+          style={{ background:'transparent', border:'1.5px solid rgba(255,255,255,.5)', borderRadius:32, padding:'12px 32px', color:'#fff', fontSize:14, cursor:'pointer', opacity:.85 }}
+        >
+          Continuer sans GPS
+        </button>
+        <p style={{ fontSize:11, opacity:.55, marginTop:20, lineHeight:1.5 }}>
+          Vous pouvez modifier ce choix à tout moment dans les paramètres de votre téléphone.
+        </p>
       </div>
     )
   }
