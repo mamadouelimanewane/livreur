@@ -10,7 +10,7 @@ import { getQuickMessages, sendMessage } from '../../services/api/chatService'
 import { isOnline, onNetworkChange } from '../../services/api/offlineCacheService'
 import { t, setLanguage, getLanguage, LANGUAGES } from '../../services/api/i18nService'
 import { createRideRequest } from '../../services/api/realtimeService'
-import { checkGPSPermission, requestGPSPermission, getCurrentPosition, watchPosition as gpsWatchPosition } from '../../services/api/gpsService'
+// gpsService import removed — using navigator.geolocation directly
 
 // Fix leaflet icons
 import iconUrl from 'leaflet/dist/images/marker-icon.png'
@@ -599,27 +599,9 @@ export default function UserAppComplete() {
 
   useEffect(() => onNetworkChange(setOnline), [])
 
-  const requestGPS = async () => {
-    // Vérifier si la permission GPS est déjà accordée
-    const existing = await checkGPSPermission()
-    if (existing === 'granted') {
-      // Déjà accordée : récupérer la position directement et ouvrir l'app
-      if (navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(
-          (pos) => {
-            window._livigo_gps = { lat: pos.coords.latitude, lng: pos.coords.longitude }
-            setGpsStep('app')
-          },
-          () => setGpsStep('app'),
-          { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-        )
-      } else {
-        setGpsStep('app')
-      }
-    } else {
-      // Pas encore accordée : afficher l'écran de demande
-      setGpsStep('gps_request')
-    }
+  const requestGPS = () => {
+    // Simple et direct : aller à l'écran GPS
+    setGpsStep('gps_request')
   }
 
   if (gpsStep === 'splash') {
