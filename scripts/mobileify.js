@@ -54,6 +54,16 @@ const capacitorConfig = {
   webDir: 'dist',
   server: {
     androidScheme: 'https',
+    allowNavigation: [
+      '*.openstreetmap.org',
+      'nominatim.openstreetmap.org',
+      'router.project-osrm.org',
+      '*.tile.openstreetmap.org',
+    ],
+  },
+  android: {
+    allowMixedContent: true,
+    captureInput: true,
   },
   plugins: {
     SplashScreen: {

@@ -3,7 +3,13 @@
   "appName": "LiviGo Conducteur",
   "webDir": "dist",
   "server": {
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "allowNavigation": [
+      "*.openstreetmap.org",
+      "nominatim.openstreetmap.org",
+      "router.project-osrm.org",
+      "*.tile.openstreetmap.org"
+    ]
   },
   "plugins": {
     "SplashScreen": {
@@ -17,5 +23,9 @@
       "style": "DARK",
       "backgroundColor": "#1a1d2e"
     }
+  },
+  "android": {
+    "allowMixedContent": true,
+    "captureInput": true
   }
 }
