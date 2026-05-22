@@ -19,7 +19,9 @@
     "eas:driver": "set APP_TARGET=driver&& eas build --profile driver-apk --platform android",
     "keystore:encode": "node scripts/encode-keystore.js",
     "icons": "node scripts/generate-icons.js",
-    "cap:post-sync": "node scripts/cap-post-sync.mjs"
+    "cap:post-sync": "node scripts/cap-post-sync.mjs",
+    "postinstall": "echo \"Dependencies installed\"",
+    "cap:prepare": "node scripts/cap-post-sync.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.2.0",
