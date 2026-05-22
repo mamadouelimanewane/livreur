@@ -110,10 +110,10 @@ function HomeTab({ homeContent, setHomeContent, activeRideId }) {
 
   // Simuler le tracé quand une demande arrive
   useEffect(() => {
-    if (homeContent?.incomingRequest) {
-      // Pour la démo, on trace un itinéraire fixe ou simulé si on n'a pas les coordonnées réelles
-      setRouteCoords(decodePolyline("_p~iF~ps|U_ulLnnqC_mqNvxq`@")) 
-    }
+    if (!homeContent?.incomingRequest) return
+    // Pour la démo, on trace un itinéraire fixe ou simulé si on n'a pas les coordonnées réelles
+    const coords = decodePolyline("_p~iF~ps|U_ulLnnqC_mqNvxq`@")
+    setRouteCoords(coords)
   }, [homeContent?.incomingRequest])
 
   return (

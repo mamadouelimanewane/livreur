@@ -374,7 +374,7 @@ function aggregateByPeriod(data, days, type) {
   // Agréger les données
   data.forEach(item => {
     const date = new Date(item.created_at).toISOString().split('T')[0]
-    if (result.hasOwnProperty(date)) {
+    if (Object.prototype.hasOwnProperty.call(result, date)) {
       if (type === 'price') {
         result[date] += Number(item.price) || 0
       } else {

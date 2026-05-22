@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react'
+import { useState } from 'react'
 import { 
   FiHome, FiUsers, FiMap, FiDollarSign, FiSettings, FiTrendingUp, FiActivity, 
   FiAlertCircle, FiCheckCircle, FiClock, FiArrowUp, FiArrowDown, FiSearch, 
@@ -16,7 +16,7 @@ import {
   MdOutlineVerifiedUser, MdOutlineWarning, MdOutlineCancel, MdOutlineCheckCircle,
   MdPendingActions, MdOutlineTimer, MdSpeed, MdLocationOn, MdOutlineMap
 } from 'react-icons/md'
-import { MapContainer, TileLayer, Marker, Popup, Circle, useMap } from 'react-leaflet'
+import { MapContainer, TileLayer, Marker, Popup, Circle } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 
@@ -479,7 +479,6 @@ function MapTab() {
 function DriversTab() {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
-  const [viewMode, setViewMode] = useState('list')
 
   const filteredDrivers = MOCK_DATA.drivers.filter(d => {
     const matchesSearch = d.name.toLowerCase().includes(search.toLowerCase()) || d.phone.includes(search)
