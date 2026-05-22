@@ -10,7 +10,7 @@
  * Works with both Capacitor and Expo/EAS builds.
  */
 
-import { writeFileSync } from 'fs'
+import { writeFileSync, readFileSync, existsSync } from 'fs'
 import { resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
 
