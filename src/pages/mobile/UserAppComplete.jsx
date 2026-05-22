@@ -220,29 +220,53 @@ function HomeTab({ onBookRide }) {
   const drivers = useFakeDrivers(userPos, service)
   const services = Object.values(SERVICE_TYPES)
 
-  // GPS : utilise la position deja obtenue sur l'ecran GPS si disponible
+  // GPS : récupère la position avec watchPosition pour mise à jour continue
   useEffect(() => {
     let mounted = true
-    const applyPos = (pos) => {
-      if (!mounted || !pos) return
-      const arr = [pos.lat, pos.lng]
+    let watchId = null
+
+    const applyPos = (lat, lng) => {
+      if (!mounted) return
+      const arr = [lat, lng]
       setUserPos(arr)
       setPickupPos(arr)
-      setPickup('Ma position (GPS)')
+      setPickup('📍 Ma position (GPS)')
       setGpsOk(true)
     }
-    // Position deja capturee sur l'ecran GPS
-    if (window._livigo_gps) {
-      applyPos(window._livigo_gps)
-    } else {
-      // Sinon tenter un getCurrentPosition silencieux
-      getCurrentPosition().then(pos => {
-        if (pos) applyPos(pos)
-        else { setPickupPos(DAKAR); setPickup('Sacre-Coeur, Dakar') }
-      })
+
+    const startWatch = () => {
+      if (!navigator.geolocation) {
+        setPickupPos(DAKAR)
+        setPickup('Sacré-Cœur, Dakar')
+        return
+      }
+      // Utiliser watchPosition pour tracking continu
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => applyPos(pos.coords.latitude, pos.coords.longitude),
+        () => {
+          // En cas d'erreur, position par défaut
+          if (mounted && !window._livigo_gps) {
+            setPickupPos(DAKAR)
+            setPickup('Sacré-Cœur, Dakar')
+          }
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
+      )
     }
+
+    // Si position déjà capturée sur l'écran GPS, l'utiliser immédiatement
+    if (window._livigo_gps) {
+      applyPos(window._livigo_gps.lat, window._livigo_gps.lng)
+    }
+    // Démarrer le tracking continu dans tous les cas
+    startWatch()
+
     const unsub = onNetworkChange(setOnline)
-    return () => { mounted = false; unsub?.() }
+    return () => {
+      mounted = false
+      if (watchId !== null) navigator.geolocation.clearWatch(watchId)
+      unsub?.()
+    }
   }, [])
 
   // Itinéraire
@@ -305,8 +329,8 @@ function HomeTab({ onBookRide }) {
             <div style={{ display:'flex', gap:8, pointerEvents:'all' }}>
               {!online && <div style={{ background:'#fee2e2', borderRadius:20, padding:'5px 10px', fontSize:11, fontWeight:600, color:RED, display:'flex', alignItems:'center', gap:4 }}><FiWifiOff size={12} />Hors ligne</div>}
               <div style={{ background:'rgba(255,255,255,.95)', borderRadius:20, padding:'5px 10px', display:'flex', alignItems:'center', gap:5, fontSize:11, fontWeight:600, color:DARK }}>
-                <div style={{ width:7, height:7, borderRadius:'50%', background: gpsOk ? ACCENT : ORANGE }} />
-                {gpsOk ? `${drivers.length} ${t('drivers_nearby')}` : t('gps_off')}
+                <div style={{ width:7, height:7, borderRadius:'50%', background: gpsOk ? ACCENT : '#f59e0b', animation: gpsOk ? 'none' : 'pulse 2s infinite' }} />
+                {gpsOk ? `${drivers.length} conducteurs proches` : 'Localisation en cours...'}
               </div>
             </div>
           </div>
@@ -576,13 +600,26 @@ export default function UserAppComplete() {
   useEffect(() => onNetworkChange(setOnline), [])
 
   const requestGPS = async () => {
-    setGpsStep('gps_request')
-    // Vérifie d'abord si la permission est déjà accordée
+    // Vérifier si la permission GPS est déjà accordée
     const existing = await checkGPSPermission()
     if (existing === 'granted') {
-      setGpsStep('app')
+      // Déjà accordée : récupérer la position directement et ouvrir l'app
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            window._livigo_gps = { lat: pos.coords.latitude, lng: pos.coords.longitude }
+            setGpsStep('app')
+          },
+          () => setGpsStep('app'),
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+        )
+      } else {
+        setGpsStep('app')
+      }
+    } else {
+      // Pas encore accordée : afficher l'écran de demande
+      setGpsStep('gps_request')
     }
-    // Sinon on attend que l'utilisateur tape le bouton sur l'écran GPS
   }
 
   if (gpsStep === 'splash') {
