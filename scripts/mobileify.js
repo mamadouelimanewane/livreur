@@ -85,6 +85,33 @@ writeFileSync(
   JSON.stringify(capacitorConfig, null, 2)
 )
 
+
+// Patch AndroidManifest.xml pour ajouter les permissions GPS
+function patchAndroidManifest() {
+  const paths = [
+    'android/app/src/main/AndroidManifest.xml',
+    'android/app/src/main/res/AndroidManifest.xml',
+  ]
+  const manifest = paths.find(p => existsSync(resolve(root, p)))
+  if (!manifest) return
+
+  let xml = readFileSync(resolve(root, manifest), 'utf8')
+  if (xml.includes('ACCESS_FINE_LOCATION')) {
+    console.log('GPS permissions already in AndroidManifest.xml')
+    return
+  }
+  xml = xml.replace(
+    '<uses-permission android:name="android.permission.INTERNET" />',
+    `<uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />`
+  )
+  writeFileSync(resolve(root, manifest), xml)
+  console.log('GPS permissions added to AndroidManifest.xml')
+}
+patchAndroidManifest()
+
 console.log(`Configured for: ${cfg.appName} (${cfg.appId})`)
 console.log(`   Target: ${target} | Route: ${cfg.server}`)
 console.log('')
