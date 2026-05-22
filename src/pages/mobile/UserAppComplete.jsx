@@ -220,22 +220,27 @@ function HomeTab({ onBookRide }) {
   const drivers = useFakeDrivers(userPos, service)
   const services = Object.values(SERVICE_TYPES)
 
-  // GPS via gpsService (Capacitor sur Android, navigator.geolocation sur web)
+  // GPS : utilise la position deja obtenue sur l'ecran GPS si disponible
   useEffect(() => {
     let mounted = true
-    getCurrentPosition().then(pos => {
-      if (!mounted) return
-      if (pos) {
-        const arr = [pos.lat, pos.lng]
-        setUserPos(arr)
-        setPickupPos(arr)
-        setPickup('📍 Ma position (GPS)')
-        setGpsOk(true)
-      } else {
-        setPickupPos(DAKAR)
-        setPickup('Sacré-Cœur, Dakar')
-      }
-    })
+    const applyPos = (pos) => {
+      if (!mounted || !pos) return
+      const arr = [pos.lat, pos.lng]
+      setUserPos(arr)
+      setPickupPos(arr)
+      setPickup('Ma position (GPS)')
+      setGpsOk(true)
+    }
+    // Position deja capturee sur l'ecran GPS
+    if (window._livigo_gps) {
+      applyPos(window._livigo_gps)
+    } else {
+      // Sinon tenter un getCurrentPosition silencieux
+      getCurrentPosition().then(pos => {
+        if (pos) applyPos(pos)
+        else { setPickupPos(DAKAR); setPickup('Sacre-Coeur, Dakar') }
+      })
+    }
     const unsub = onNetworkChange(setOnline)
     return () => { mounted = false; unsub?.() }
   }, [])
@@ -607,38 +612,53 @@ export default function UserAppComplete() {
   }
 
   if (gpsStep === 'gps_request') {
+    const doRequestGPS = () => {
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            window._livigo_gps = { lat: pos.coords.latitude, lng: pos.coords.longitude }
+            setGpsStep('app')
+          },
+          () => setGpsStep('app'),
+          { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+        )
+      } else {
+        setGpsStep('app')
+      }
+    }
+    const items = [
+      { txt: 'Afficher votre position sur la carte', ic: '\u{1F4CD}' },
+      { txt: 'Trouver les conducteurs proches',       ic: '\u{1F695}' },
+      { txt: 'Calculer votre itineraire optimal',     ic: '\u{1F30D}' },
+      { txt: 'Position non partagee sans course',     ic: '\u{1F512}' },
+    ]
     return (
-      <div style={{ minHeight:'100vh', background:`linear-gradient(160deg,${ACCENT} 0%,#16a34a 60%,#166534 100%)`, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', padding:32, color:'#fff', textAlign:'center' }}>
+      <div style={{ minHeight:'100vh', background:'linear-gradient(160deg,#22c55e 0%,#16a34a 60%,#166534 100%)', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', padding:32, color:'#fff', textAlign:'center' }}>
         <div style={{ width:120, height:120, borderRadius:'50%', background:'rgba(255,255,255,.15)', display:'flex', alignItems:'center', justifyContent:'center', marginBottom:28, border:'3px solid rgba(255,255,255,.4)' }}>
-          <FiMapPin size={52} />
+          <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="10" r="3"/>
+            <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/>
+          </svg>
         </div>
         <h2 style={{ fontSize:24, margin:'0 0 12px', fontWeight:900 }}>Activer la localisation</h2>
         <p style={{ fontSize:14, opacity:.9, lineHeight:1.7, maxWidth:280, margin:'0 auto 28px' }}>
-          LiviGo a besoin de votre position GPS pour trouver les conducteurs proches et calculer votre itinéraire.
+          LiviGo a besoin de votre position GPS pour trouver les conducteurs proches et calculer votre itineraire.
         </p>
         <div style={{ background:'rgba(255,255,255,.12)', borderRadius:16, padding:'16px 20px', marginBottom:28, width:'100%', maxWidth:320, textAlign:'left' }}>
-          {[
-            { icon:'📍', text:'Afficher votre position sur la carte' },
-            { icon:'🚕', text:'Trouver les conducteurs proches' },
-            { icon:"MAP", text:"Calculer votre itineraire" },
-            { icon:'🔒', text:'Position non stockee sans course active' },
-          ].map((item, i) => (
+          {items.map((item, i) => (
             <div key={i} style={{ display:'flex', alignItems:'center', gap:12, marginBottom: i < 3 ? 12 : 0 }}>
-              <span style={{ fontSize:20 }}>{item.icon}</span>
-              <span style={{ fontSize:13, opacity:.95, lineHeight:1.4 }}>{item.text}</span>
+              <span style={{ fontSize:22, lineHeight:1 }}>{item.ic}</span>
+              <span style={{ fontSize:13, opacity:.95, lineHeight:1.4 }}>{item.txt}</span>
             </div>
           ))}
         </div>
         <button
-          onClick={async () => {
-            // Déclenche la vraie popup Android via Capacitor Geolocation
-            const status = await requestGPSPermission()
-            // Quelle que soit la réponse, on passe à l'app
-            setGpsStep('app')
-          }}
-          style={{ width:'100%', maxWidth:320, padding:'17px 0', borderRadius:32, background:'#fff', color:ACCENT, border:'none', fontSize:16, fontWeight:800, cursor:'pointer', boxShadow:'0 8px 28px rgba(0,0,0,.25)', marginBottom:12 }}
+          onClick={doRequestGPS}
+          style={{ width:'100%', maxWidth:320, padding:'17px 0', borderRadius:32, background:'#fff', color:'#16a34a', border:'none', fontSize:16, fontWeight:800, cursor:'pointer', boxShadow:'0 8px 28px rgba(0,0,0,.25)', marginBottom:12, display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}
         >
-          <FiNavigation size={18} style={{ verticalAlign:'middle', marginRight:8 }} />
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <polygon points="3 11 22 2 13 21 11 13 3 11"/>
+          </svg>
           Autoriser la localisation
         </button>
         <button
@@ -648,7 +668,7 @@ export default function UserAppComplete() {
           Continuer sans GPS
         </button>
         <p style={{ fontSize:11, opacity:.55, marginTop:20, lineHeight:1.5 }}>
-          Vous pouvez modifier ce choix à tout moment dans les paramètres de votre téléphone.
+          Vous pouvez modifier ce choix a tout moment dans les parametres de votre telephone.
         </p>
       </div>
     )
