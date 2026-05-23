@@ -60,7 +60,7 @@ function getDriverMenuIcon(icon) {
 
 import { supabase } from '../../services/api/supabaseClient'
 
-import { decodePolyline } from '../../services/api/locationService'
+import { getRouteOnRoads } from '../../services/api/routingService'
 import MapView from '../../components/MapView'
 
 function HomeTab({ homeContent, setHomeContent, activeRideId }) {
@@ -108,12 +108,16 @@ function HomeTab({ homeContent, setHomeContent, activeRideId }) {
     }
   }
 
-  // Simuler le tracé quand une demande arrive
+  // Calculer le vrai trajet routier quand une demande arrive
   useEffect(() => {
     if (!homeContent?.incomingRequest) return
-    // Pour la démo, on trace un itinéraire fixe ou simulé si on n'a pas les coordonnées réelles
-    const coords = decodePolyline("_p~iF~ps|U_ulLnnqC_mqNvxq`@")
-    setRouteCoords(coords)
+    const req = homeContent.incomingRequest
+    // Utiliser les coordonnées GPS de la demande si disponibles
+    const from = req.pickupCoords || [14.7167, -17.4677]  // Dakar par défaut
+    const to   = req.destCoords   || [14.6951, -17.4437]  // Plateau par défaut
+    getRouteOnRoads(from, to).then(route => {
+      if (route?.coords) setRouteCoords(route.coords)
+    })
   }, [homeContent?.incomingRequest])
 
   return (
