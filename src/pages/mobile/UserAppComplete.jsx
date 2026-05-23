@@ -17,6 +17,7 @@ import { isOnline, onNetworkChange } from '../../services/api/offlineCacheServic
 import { t, setLanguage, getLanguage, LANGUAGES } from '../../services/api/i18nService'
 import { createRideRequest } from '../../services/api/realtimeService'
 import { locationService, decodePolyline } from '../../services/api/locationService'
+import { LIVIPASS_PLANS, subscribeLiviPass, applyPassPricing, daysRemaining } from '../../services/api/livipassService'
 
 // Fix Leaflet icons
 import iconUrl from 'leaflet/dist/images/marker-icon.png'
@@ -690,8 +691,24 @@ function ActivityTab() {
 /* ── PROFIL ── */
 function ProfileTab() {
   const [lang, setLang] = useState(getLanguage())
+  const [showLiviPass, setShowLiviPass] = useState(false)
+  const [hasPass, setHasPass] = useState(false)
+  const [passExpiry, setPassExpiry] = useState(null)
+  const [subscribing, setSubscribing] = useState(false)
+
+  const handleSubscribe = async (planId) => {
+    setSubscribing(true)
+    const res = await subscribeLiviPass('user-demo', planId)
+    if (res.success) {
+      setHasPass(true)
+      setPassExpiry(res.pass.expires_at)
+      setShowLiviPass(false)
+    }
+    setSubscribing(false)
+  }
   const menu = [
     { icon:<FiCreditCard size={18}/>, label:'Moyens de paiement', val:'OM · Wave · Free Money', c:'#dcfce7', ic:ACCENT },
+    { icon:<FiStar size={18}/>, label:'LiviPass', val: hasPass ? `Actif — ${daysRemaining(passExpiry)} jours restants` : 'Non abonné — 5 000 FCFA/mois', c:'#ede9fe', ic:'#7c3aed', action:() => setShowLiviPass(true) },
     { icon:<FiHeart size={18}/>, label:'Adresses favorites', val:'2 enregistrées', c:'#fce7f3', ic:'#db2777' },
     { icon:<FiShield size={18}/>, label:'Sécurité', val:'Compte vérifié ✓', c:'#dbeafe', ic:BLUE },
     { icon:<FiPhone size={18}/>, label:'Support 24/7', c:'#f3f4f6', ic:'#374151' },
@@ -713,7 +730,7 @@ function ProfileTab() {
       </div>
       <div style={{ padding:16 }}>
         {menu.map((item,i) => (
-          <button key={i} style={{ width:'100%', display:'flex', alignItems:'center', gap:12, padding:'13px 12px', background:'#fff', borderRadius:12, border:'none', marginBottom:8, cursor:'pointer', textAlign:'left', boxShadow:'0 1px 4px rgba(0,0,0,.05)' }}>
+          <button key={i} onClick={() => item.action?.()} style={{ width:'100%', display:'flex', alignItems:'center', gap:12, padding:'13px 12px', background:'#fff', borderRadius:12, border:'none', marginBottom:8, cursor:'pointer', textAlign:'left', boxShadow:'0 1px 4px rgba(0,0,0,.05)' }}>
             <div style={{ width:36, height:36, borderRadius:10, background:item.c, display:'flex', alignItems:'center', justifyContent:'center', color:item.ic }}>{item.icon}</div>
             <div style={{ flex:1 }}>
               <div style={{ fontSize:13, fontWeight:600, color:DARK }}>{item.label}</div>
@@ -732,6 +749,59 @@ function ProfileTab() {
           ))}
         </div>
       </div>
+
+      {/* Modal LiviPass */}
+      {showLiviPass && (
+        <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.7)', zIndex:3000, display:'flex', flexDirection:'column', overflowY:'auto' }}>
+          <div style={{ flex:1 }} onClick={() => setShowLiviPass(false)} />
+          <div style={{ background:'#fff', borderRadius:'24px 24px 0 0', padding:24 }}>
+            <div style={{ width:40, height:4, background:'#e2e8f0', borderRadius:4, margin:'0 auto 16px' }} />
+            <div style={{ textAlign:'center', marginBottom:20 }}>
+              <div style={{ fontSize:28, marginBottom:6 }}>🏆</div>
+              <h2 style={{ fontSize:20, fontWeight:800, color:'#7c3aed', margin:'0 0 4px' }}>LiviPass</h2>
+              <p style={{ fontSize:13, color:'#64748b' }}>Économisez jusqu'à 15 000 FCFA/mois</p>
+            </div>
+            {hasPass && (
+              <div style={{ background:'#f5f3ff', borderRadius:14, padding:14, marginBottom:16, textAlign:'center' }}>
+                <div style={{ fontSize:13, fontWeight:700, color:'#7c3aed' }}>✅ LiviPass actif</div>
+                <div style={{ fontSize:11, color:'#a78bfa' }}>{daysRemaining(passExpiry)} jours restants</div>
+              </div>
+            )}
+            {Object.values(LIVIPASS_PLANS).map(plan => (
+              <div key={plan.id} style={{ border:`1.5px solid ${plan.color}33`, borderRadius:16, padding:16, marginBottom:12, background:`${plan.color}08` }}>
+                <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:12 }}>
+                  <div>
+                    <div style={{ fontSize:15, fontWeight:700, color:plan.color }}>{plan.badge} {plan.name}</div>
+                    {plan.discount && <div style={{ fontSize:11, background:plan.color, color:'#fff', padding:'2px 8px', borderRadius:10, display:'inline-block', marginTop:2 }}>{plan.discount}</div>}
+                  </div>
+                  <div style={{ textAlign:'right' }}>
+                    <div style={{ fontSize:20, fontWeight:800, color:plan.color }}>{plan.price.toLocaleString('fr-FR')}</div>
+                    <div style={{ fontSize:10, color:'#94a3b8' }}>FCFA / {plan.duration} jours</div>
+                  </div>
+                </div>
+                <div style={{ marginBottom:12 }}>
+                  {plan.benefits.slice(0,4).map((b,i) => (
+                    <div key={i} style={{ display:'flex', gap:8, alignItems:'center', marginBottom:5, fontSize:12 }}>
+                      <span>{b.icon}</span>
+                      <span style={{ fontWeight:600, color:'#374151' }}>{b.label}</span>
+                      <span style={{ color:'#94a3b8' }}>— {b.desc}</span>
+                    </div>
+                  ))}
+                </div>
+                <div style={{ fontSize:11, color:plan.color, fontWeight:600, marginBottom:10 }}>💡 {plan.savings_estimate}</div>
+                <button
+                  onClick={() => handleSubscribe(plan.id)}
+                  disabled={subscribing}
+                  style={{ width:'100%', padding:'12px', borderRadius:12, background:plan.color, border:'none', color:'#fff', fontWeight:700, fontSize:14, cursor:'pointer', opacity: subscribing ? 0.7 : 1 }}
+                >
+                  {subscribing ? 'Traitement...' : `S'abonner — ${plan.price.toLocaleString('fr-FR')} FCFA`}
+                </button>
+              </div>
+            ))}
+            <button onClick={() => setShowLiviPass(false)} style={{ width:'100%', padding:12, background:'transparent', border:'1.5px solid #e2e8f0', borderRadius:12, cursor:'pointer', color:'#64748b', fontSize:13 }}>Fermer</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

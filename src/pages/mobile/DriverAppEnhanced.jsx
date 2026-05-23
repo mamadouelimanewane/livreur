@@ -12,6 +12,11 @@ import { getQuickMessages, sendMessage } from '../../services/api/chatService'
 import { updateDriverLocation, getPendingRides, acceptRide } from '../../services/api/realtimeService'
 import { isOnline, onNetworkChange } from '../../services/api/offlineCacheService'
 import { t } from '../../services/api/i18nService'
+import {
+  startDrivingSession, endSession, pauseSession, resumeSession,
+  getDrivingStats, checkFatigueAlert, getFatigueLevel, getRestRecommendation,
+  FATIGUE_THRESHOLDS
+} from '../../services/api/fatigueAlarmService'
 
 import iconUrl from 'leaflet/dist/images/marker-icon.png'
 import iconShadow from 'leaflet/dist/images/marker-shadow.png'
@@ -393,6 +398,9 @@ export default function DriverAppEnhanced() {
   const [online, setOnline] = useState(false)
   const [driverPos, setDriverPos] = useState(DAKAR)
   const [netOnline, setNetOnline] = useState(isOnline())
+  const [drivingStats, setDrivingStats] = useState(null)
+  const [fatigueAlert, setFatigueAlert] = useState(null)
+  const [showFatigueModal, setShowFatigueModal] = useState(false)
 
   useEffect(() => {
     // GPS conducteur
@@ -407,10 +415,33 @@ export default function DriverAppEnhanced() {
 
   useEffect(() => onNetworkChange(setNetOnline), [])
 
+  // Surveillance fatigue — vérification toutes les 60 secondes
+  useEffect(() => {
+    if (!online) return
+    const iv = setInterval(() => {
+      const stats = getDrivingStats()
+      setDrivingStats(stats)
+      const alert = checkFatigueAlert()
+      if (alert) {
+        setFatigueAlert(alert)
+        setShowFatigueModal(true)
+        if (navigator.vibrate) navigator.vibrate([500, 200, 500, 200, 500])
+      }
+    }, 60000)
+    return () => clearInterval(iv)
+  }, [online])
+
   const toggleOnline = useCallback(() => {
     setOnline(prev => {
       const next = !prev
       updateDriverLocation('driver-demo', driverPos[0], driverPos[1], next ? 'online' : 'offline')
+      if (next) {
+        startDrivingSession()
+      } else {
+        endSession()
+        setDrivingStats(null)
+        setFatigueAlert(null)
+      }
       return next
     })
   }, [driverPos])
@@ -429,6 +460,20 @@ export default function DriverAppEnhanced() {
         {tab === 'earnings' && <EarningsTab />}
         {tab === 'profile'  && <DriverProfileTab />}
       </div>
+      {/* Barre fatigue quand en ligne */}
+      {online && drivingStats && (
+        <div onClick={() => setShowFatigueModal(true)} style={{ background: getFatigueLevel().color + '15', borderTop:`2px solid ${getFatigueLevel().color}`, padding:'5px 16px', display:'flex', alignItems:'center', gap:8, cursor:'pointer', flexShrink:0 }}>
+          <div style={{ flex:1 }}>
+            <div style={{ height:4, background:'rgba(0,0,0,.1)', borderRadius:2, overflow:'hidden' }}>
+              <div style={{ height:'100%', width:`${Math.min(getFatigueLevel().pct, 100)}%`, background:getFatigueLevel().color, borderRadius:2, transition:'width .3s' }} />
+            </div>
+          </div>
+          <span style={{ fontSize:10, fontWeight:700, color:getFatigueLevel().color, whiteSpace:'nowrap' }}>
+            {getFatigueLevel().level === 'critical' ? '🛑' : getFatigueLevel().level === 'danger' ? '⚠️' : '⏱'} {drivingStats.display} en ligne
+          </span>
+        </div>
+      )}
+
       <nav style={{ background:'#fff', borderTop:'1px solid #e2e8f0', display:'flex', padding:'4px 0 env(safe-area-inset-bottom,8px)', flexShrink:0 }}>
         {navItems.map(x => (
           <button key={x.id} onClick={() => setTab(x.id)} style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', gap:3, padding:'8px 0', border:'none', cursor:'pointer', background:'transparent', color:tab===x.id?ACCENT:'#94a3b8', transition:'color .2s' }}>
@@ -437,6 +482,46 @@ export default function DriverAppEnhanced() {
           </button>
         ))}
       </nav>
+
+      {/* Modal alerte fatigue */}
+      {showFatigueModal && (
+        <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.75)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:3000, padding:20 }}>
+          <div style={{ background:'#fff', borderRadius:24, padding:28, width:'100%', maxWidth:320, textAlign:'center' }}>
+            <div style={{ fontSize:48, marginBottom:12 }}>{fatigueAlert?.icon || '⚠️'}</div>
+            <h3 style={{ fontSize:18, fontWeight:800, color: fatigueAlert?.color || '#f59e0b', margin:'0 0 8px' }}>
+              Alerte Fatigue
+            </h3>
+            <p style={{ fontSize:13, color:'#64748b', lineHeight:1.6, marginBottom:16 }}>
+              {fatigueAlert?.message || `Vous êtes en ligne depuis ${drivingStats?.display || '...'}. Surveillez votre état de fatigue.`}
+            </p>
+            {drivingStats && (
+              <div style={{ background:'#f8fafc', borderRadius:12, padding:12, marginBottom:16 }}>
+                <div style={{ fontSize:24, fontWeight:800, color: fatigueAlert?.color || '#f59e0b' }}>{drivingStats.display}</div>
+                <div style={{ fontSize:11, color:'#94a3b8' }}>Temps de conduite actif</div>
+                {getRestRecommendation(getDrivingStats()?.hours || 0) && (
+                  <div style={{ marginTop:8, fontSize:12, fontWeight:600, color:'#ef4444' }}>
+                    🛌 {getRestRecommendation(getDrivingStats()?.hours || 0)?.message}
+                  </div>
+                )}
+              </div>
+            )}
+            <div style={{ display:'flex', gap:8 }}>
+              <button
+                onClick={() => { pauseSession(); toggleOnline(); setShowFatigueModal(false) }}
+                style={{ flex:1, padding:'12px', borderRadius:12, background:'#ef4444', border:'none', color:'#fff', fontWeight:700, fontSize:13, cursor:'pointer' }}
+              >
+                🛑 Prendre une pause
+              </button>
+              <button
+                onClick={() => setShowFatigueModal(false)}
+                style={{ flex:1, padding:'12px', borderRadius:12, background:'#f1f5f9', border:'none', fontWeight:600, fontSize:13, cursor:'pointer', color:'#64748b' }}
+              >
+                Continuer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
