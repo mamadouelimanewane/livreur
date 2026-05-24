@@ -558,6 +558,7 @@ function HomeTab({ onBookRide }) {
     }
   }, [])
   const [surgeInfo, setSurgeInfo] = useState(null)
+  const [showGpsHelp, setShowGpsHelp] = useState(false)
   const [surgeTimer, setSurgeTimer] = useState(60)
   const [showPostRide, setShowPostRide] = useState(false)
   const [completedRide, setCompletedRide] = useState(null)
@@ -759,7 +760,10 @@ function HomeTab({ onBookRide }) {
               {!online && <div style={{ background:'#fee2e2', borderRadius:20, padding:'5px 10px', fontSize:11, fontWeight:600, color:RED, display:'flex', alignItems:'center', gap:4 }}><FiWifiOff size={12} />Hors ligne</div>}
               <div style={{ background:'rgba(255,255,255,.95)', borderRadius:20, padding:'5px 10px', display:'flex', alignItems:'center', gap:5, fontSize:11, fontWeight:600 }}>
                 <div style={{ width:7, height:7, borderRadius:'50%', background: gpsOk ? ACCENT : ORANGE }} />
-                {gpsOk ? `${drivers.length} conducteurs proches` : pickupLabel.includes('Localisation') ? '📍 Localisation...' : '📍 GPS en attente'}
+                {gpsOk
+                  ? `${drivers.length} conducteurs proches`
+                  : <span onClick={() => setShowGpsHelp(true)} style={{ cursor:'pointer' }}>⚙️ Activer GPS système ›</span>
+                }
               </div>
             </div>
           </div>
@@ -847,7 +851,9 @@ function HomeTab({ onBookRide }) {
           onClick={() => setShowPickupSearch(true)}
           style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 14px', background:BG, borderRadius:12, marginBottom:6, border:`1.5px solid ${gpsOk ? ACCENT : '#e2e8f0'}`, cursor:'pointer' }}>
           <div style={{ width:9, height:9, borderRadius:'50%', background: gpsOk ? ACCENT : ORANGE, flexShrink:0 }} />
-          <span style={{ flex:1, fontSize:13, color: gpsOk ? DARK : '#94a3b8', fontWeight: gpsOk ? 600 : 400 }}>{pickupLabel}</span>
+          <span style={{ flex:1, fontSize:13, color: gpsOk ? DARK : '#94a3b8', fontWeight: gpsOk ? 600 : 400 }}>
+            {gpsOk ? pickupLabel : 'Tapez votre adresse de départ'}
+          </span>
           {gpsOk ? <FiNavigation size={14} color={ACCENT} /> : <FiSearch size={14} color="#94a3b8" />}
         </div>
 
@@ -899,7 +905,14 @@ function HomeTab({ onBookRide }) {
         {pickupPos && destPos
           ? <SwipeButton onConfirm={handleBook} label={`Glissez pour commander · ${estPrice} FCFA`} />
           : <div style={{ padding:'16px', borderRadius:14, background:'#f1f5f9', textAlign:'center', fontSize:13, color:'#94a3b8', fontWeight:500 }}>
-              {!gpsOk ? '📍 Activation GPS...' : !destPos ? '👆 Tapez votre destination pour commander' : ''}
+              {!gpsOk ? (
+                <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:4 }}>
+                  <span style={{ fontSize:13, fontWeight:700, color:'#92400e' }}>⚙️ GPS non activé</span>
+                  <span style={{ fontSize:11, color:'#92400e', opacity:.8 }}>
+                    Paramètres → Localisation → Activer
+                  </span>
+                </div>
+              ) : !destPos ? '👆 Tapez votre destination pour commander' : ''}
             </div>
         }
       </div>
@@ -987,6 +1000,58 @@ function HomeTab({ onBookRide }) {
       )}
 
       {showSOS  && <SOSModal pos={userPos} onClose={() => setShowSOS(false)} />}
+
+      {/* Modal guide GPS */}
+      {showGpsHelp && (
+        <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.7)', zIndex:3000, display:'flex', alignItems:'flex-end' }}>
+          <div style={{ background:'#fff', borderRadius:'24px 24px 0 0', padding:24, width:'100%' }}>
+            <div style={{ width:40, height:4, background:'#e2e8f0', borderRadius:4, margin:'0 auto 16px' }} />
+            <div style={{ textAlign:'center', marginBottom:16 }}>
+              <div style={{ fontSize:36, marginBottom:8 }}>📍</div>
+              <h3 style={{ fontSize:18, fontWeight:800, color:DARK, margin:'0 0 6px' }}>Activer la localisation</h3>
+              <p style={{ fontSize:13, color:'#64748b', lineHeight:1.6 }}>Le GPS de votre téléphone est désactivé ou non autorisé pour LiviGo.</p>
+            </div>
+            <div style={{ background:'#fff7ed', borderRadius:14, padding:'14px 16px', marginBottom:16 }}>
+              <div style={{ fontSize:12, fontWeight:700, color:'#92400e', marginBottom:8 }}>📱 Sur votre téléphone Android :</div>
+              {[
+                { n:'1', t:'Glissez vers le bas → appuyez sur l\'icone 📍 Localisation' },
+                { n:'2', t:'OU: Paramètres → Localisation → Activer' },
+                { n:'3', t:'Puis: Paramètres → Applications → LiviGo → Autorisations → Localisation → Autoriser' },
+              ].map((s,i) => (
+                <div key={i} style={{ display:'flex', gap:10, marginBottom: i<2?8:0, alignItems:'flex-start' }}>
+                  <div style={{ width:22, height:22, borderRadius:'50%', background:'#f59e0b', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
+                    <span style={{ fontSize:11, fontWeight:800, color:'#fff' }}>{s.n}</span>
+                  </div>
+                  <span style={{ fontSize:12, color:'#92400e', lineHeight:1.5 }}>{s.t}</span>
+                </div>
+              ))}
+            </div>
+            <button
+              onClick={() => {
+                setShowGpsHelp(false)
+                // Réessayer immédiatement après fermeture
+                if (navigator.geolocation) {
+                  navigator.geolocation.getCurrentPosition(
+                    (pos) => {
+                      const arr = [pos.coords.latitude, pos.coords.longitude]
+                      setUserPos(arr); setPickupPos(arr); setGpsOk(true)
+                      setPickupLabel('📍 Position actuelle')
+                      reverseGeocode(pos.coords.latitude, pos.coords.longitude).then(label => setPickupLabel('📍 ' + label))
+                    },
+                    () => {},
+                    { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+                  )
+                }
+              }}
+              style={{ width:'100%', padding:'14px', borderRadius:14, background:ACCENT, border:'none', color:'#fff', fontWeight:700, fontSize:14, cursor:'pointer', marginBottom:10 }}>
+              📍 Réessayer la localisation
+            </button>
+            <button onClick={() => setShowGpsHelp(false)} style={{ width:'100%', padding:'11px', borderRadius:14, background:'transparent', border:'1.5px solid #e2e8f0', color:'#64748b', fontSize:13, cursor:'pointer' }}>
+              Fermer
+            </button>
+          </div>
+        </div>
+      )}
       {showPostRide && <PostRideScreen ride={completedRide} driver={driver} onClose={() => { setShowPostRide(false); setCompletedRide(null) }} />}
       {showChat && <ChatModal rideId="demo" onClose={() => setShowChat(false)} driverName={driver?.name||'Conducteur'} />}
     </div>
