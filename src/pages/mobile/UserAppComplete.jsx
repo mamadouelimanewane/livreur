@@ -547,6 +547,16 @@ function HomeTab({ onBookRide }) {
   const [showChat, setShowChat]     = useState(false)
   const [online, setOnline]         = useState(isOnline())
   const drivers = useFakeDrivers(userPos, service)
+
+  // Pré-remplir depuis "Refaire ce trajet" (onglet Activité)
+  useEffect(() => {
+    if (window._livigo_rebook) {
+      const rb = window._livigo_rebook
+      setDestLabel(rb.label)
+      if (rb.pos) setDestPos(rb.pos)
+      window._livigo_rebook = null
+    }
+  }, [])
   const [surgeInfo, setSurgeInfo] = useState(null)
   const [surgeTimer, setSurgeTimer] = useState(60)
   const [showPostRide, setShowPostRide] = useState(false)
@@ -984,12 +994,12 @@ function HomeTab({ onBookRide }) {
 }
 
 /* ── ACTIVITÉ ── */
-function ActivityTab() {
+function ActivityTab({ onRebook }) {
   const [tab, setTab] = useState('completed')
   const history = [
-    { id:'LIV-2849', from:'Médina, Dakar', to:'Plateau, Dakar', price:1200, date:'21 Mar', driver:'Amadou D.', dist:'3.2 km', dur:'12 min', service:'taxi', rating:5 },
-    { id:'LIV-2845', from:'Ouakam', to:'Almadies', price:2000, date:'19 Mar', driver:'Fatou N.', dist:'5.1 km', dur:'18 min', service:'premium', rating:4 },
-    { id:'LIV-2830', from:'Yoff', to:'Sacré-Cœur', price:1800, date:'15 Mar', driver:'Moussa K.', dist:'4.4 km', dur:'15 min', service:'moto', rating:5 },
+    { id:'LIV-2849', from:'Médina, Dakar', to:'Plateau, Dakar', price:1200, date:'21 Mar 2026', driver:'Amadou D.', dist:'3.2 km', dur:'12 min', service:'taxi', rating:5, destPos:[14.6951,-17.4437] },
+    { id:'LIV-2845', from:'Ouakam', to:'Almadies', price:2000, date:'19 Mar 2026', driver:'Fatou N.', dist:'5.1 km', dur:'18 min', service:'premium', rating:4, destPos:[14.7478,-17.5277] },
+    { id:'LIV-2830', from:'Yoff', to:'Grand Dakar', price:1800, date:'15 Mar 2026', driver:'Moussa K.', dist:'4.4 km', dur:'15 min', service:'moto', rating:5, destPos:[14.7034,-17.4456] },
   ]
   const svcColor = { taxi:ACCENT, moto:ORANGE, premium:'#8b5cf6', delivery:BLUE }
   const svcLabel = { taxi:'🚕 Taxi', moto:'🏍️ LiviMoto', premium:'🚙 Premium', delivery:'📦 LiviBag' }
@@ -1016,8 +1026,26 @@ function ActivityTab() {
             <span style={{ fontSize:11, color:'#94a3b8' }}>⏱ {r.dur}</span>
             <span style={{ marginLeft:'auto', fontSize:14, fontWeight:800, color:DARK }}>{r.price} F</span>
           </div>
-          <div style={{ display:'flex', marginTop:6, gap:3 }}>
-            {[1,2,3,4,5].map(s => <span key={s} style={{ color:s<=r.rating?ORANGE:'#e2e8f0', fontSize:14 }}>★</span>)}
+          <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginTop:8 }}>
+            <div style={{ display:'flex', gap:2 }}>
+              {[1,2,3,4,5].map(s => <span key={s} style={{ color:s<=r.rating?ORANGE:'#e2e8f0', fontSize:13 }}>★</span>)}
+            </div>
+            <div style={{ display:'flex', gap:6 }}>
+              <button
+                onClick={() => {
+                  const msg = `🧾 Reçu LiviGo — ${r.id}\nDate: ${r.date}\n${r.from} → ${r.to}\nDistance: ${r.dist} · ${r.dur}\nPrix: ${r.price} FCFA\nConducteur: ${r.driver}`
+                  if(navigator.share) navigator.share({title:'Reçu LiviGo', text:msg})
+                  else navigator.clipboard?.writeText(msg)
+                }}
+                style={{ padding:'4px 9px', borderRadius:8, background:'#f1f5f9', border:'none', fontSize:10, fontWeight:600, cursor:'pointer', color:'#64748b' }}>
+                📄 Reçu
+              </button>
+              <button
+                onClick={() => { window._livigo_rebook = { label: r.to, pos: r.destPos }; onRebook?.() }}
+                style={{ padding:'4px 9px', borderRadius:8, background:'#dcfce7', border:'none', fontSize:10, fontWeight:600, cursor:'pointer', color:ACCENT }}>
+                🔄 Refaire
+              </button>
+            </div>
           </div>
         </div>
       )) : <div style={{ textAlign:'center', padding:'50px 20px', color:'#94a3b8' }}><MdOutlineLocalTaxi size={52} color="#e2e8f0" /><p style={{ marginTop:12 }}>Aucune course</p></div>}
@@ -1409,7 +1437,7 @@ export default function UserAppComplete() {
       {!online && <div style={{ background:'#fee2e2', padding:'5px 16px', fontSize:11, fontWeight:600, color:RED, textAlign:'center', flexShrink:0, display:'flex', alignItems:'center', justifyContent:'center', gap:6 }}><FiWifiOff size={12} />Hors ligne</div>}
       <div style={{ flex:1, overflow:'hidden', position:'relative' }}>
         {tab==='home'     && <HomeTab onBookRide={() => setTab('activity')} />}
-        {tab==='activity' && <ActivityTab />}
+        {tab==='activity' && <ActivityTab onRebook={() => setTab('home')} />}
         {tab==='profile'  && <ProfileTab />}
       </div>
       <nav style={{ background:'#fff', borderTop:'1px solid #e2e8f0', display:'flex', padding:'4px 0 env(safe-area-inset-bottom,8px)', flexShrink:0 }}>
