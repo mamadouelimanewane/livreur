@@ -1325,7 +1325,9 @@ export default function UserAppComplete() {
           setGpsStep('app')
         }
       },
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 25000 }
+      // PAS de timeout JS — on laisse Android afficher la popup sans la fermer prématurément
+      // Le timer de 30s ci-dessus gère le cas où l'utilisateur ignore la popup
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 60000 }
     )
   }
 
@@ -1448,13 +1450,16 @@ export default function UserAppComplete() {
                   <div style={{ width:20, height:20, borderRadius:'50%', border:'2.5px solid rgba(255,255,255,.2)', borderTopColor:'#22c55e', animation:'spin-slow .8s linear infinite' }} />
                   <span style={{ fontSize:15, fontWeight:700, color:'#fff' }}>Activation du GPS…</span>
                 </div>
-                <p style={{ fontSize:13, color:'rgba(255,255,255,.7)', margin:'0 0 8px', lineHeight:1.6 }}>
-                  Une popup Android va apparaître.<br/>
-                  <b style={{ color:'#22c55e' }}>Appuyez sur "Autoriser"</b> pour continuer.
+                <p style={{ fontSize:13, color:'rgba(255,255,255,.7)', margin:'0 0 10px', lineHeight:1.7 }}>
+                  Si une popup apparaît, appuyez sur<br/>
+                  <b style={{ color:'#22c55e', fontSize:14 }}>✅ "Autoriser"</b> pour continuer.
                 </p>
-                <div style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:8, padding:'8px 0', background:'rgba(34,197,94,.15)', borderRadius:12 }}>
-                  <span style={{ fontSize:18 }}>📍</span>
-                  <span style={{ fontSize:12, color:'rgba(255,255,255,.85)' }}>Accédez aux conducteurs proches de vous</span>
+                <div style={{ background:'rgba(255,255,255,.06)', borderRadius:10, padding:'10px 12px', marginBottom:8, textAlign:'left' }}>
+                  <div style={{ fontSize:12, color:'rgba(255,255,255,.5)', marginBottom:6 }}>Si la popup n'apparaît pas :</div>
+                  <div style={{ fontSize:12, color:'rgba(255,255,255,.8)', lineHeight:1.7 }}>
+                    📱 Allez dans <b>Paramètres</b> → <b>Applications</b> → <b>LiviGo</b><br/>
+                    → <b>Autorisations</b> → <b>Position</b> → <b>Autoriser</b>
+                  </div>
                 </div>
               </div>
               <button onClick={() => { setGpsLoading(false); setGpsStep('app') }}
