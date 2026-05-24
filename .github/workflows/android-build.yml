@@ -118,8 +118,6 @@ jobs:
           else
             npx cap add android
           fi
-          # Patch GPS permissions in AndroidManifest
-          node scripts/cap-post-sync.mjs || true
 
       - name: Validate release signing secrets
         if: ${{ github.event.inputs.build_type == 'release' }}
