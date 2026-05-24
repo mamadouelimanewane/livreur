@@ -1,22 +1,30 @@
 /**
- * DriverAppEnhanced.jsx - App conducteur complète Uber-like
- * GPS temps réel, heatmap, gains, chat, notifications
+ * DriverAppEnhanced.jsx — App conducteur complète
+ * GPS haute précision, routing OSRM, timer 20s, wallet, défis, post-course
  */
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { MapContainer, TileLayer, Marker, Popup, Circle, Polyline, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { FiHome, FiDollarSign, FiUser, FiMap, FiToggleLeft, FiToggleRight, FiPhone, FiMessageSquare, FiCheck, FiX, FiNavigation, FiAlertTriangle, FiTrendingUp, FiClock, FiStar, FiBell, FiChevronRight, FiShield, FiFileText } from 'react-icons/fi'
+import {
+  FiHome, FiDollarSign, FiUser, FiToggleLeft, FiToggleRight,
+  FiPhone, FiMessageSquare, FiCheck, FiX, FiNavigation,
+  FiAlertTriangle, FiTrendingUp, FiClock, FiStar, FiChevronRight,
+  FiShield, FiFileText, FiAward, FiTarget, FiWifi, FiWifiOff,
+  FiMoon, FiMapPin, FiRefreshCw
+} from 'react-icons/fi'
 import { MdOutlineLocalTaxi, MdTwoWheeler } from 'react-icons/md'
 import { getQuickMessages, sendMessage } from '../../services/api/chatService'
-import { updateDriverLocation, getPendingRides, acceptRide } from '../../services/api/realtimeService'
+import { updateDriverLocation, acceptRide } from '../../services/api/realtimeService'
 import { isOnline, onNetworkChange } from '../../services/api/offlineCacheService'
-import { t } from '../../services/api/i18nService'
 import {
-  startDrivingSession, endSession, pauseSession, resumeSession,
-  getDrivingStats, checkFatigueAlert, getFatigueLevel, getRestRecommendation,
-  FATIGUE_THRESHOLDS
+  startDrivingSession, endSession, pauseSession,
+  getDrivingStats, checkFatigueAlert, getFatigueLevel, getRestRecommendation
 } from '../../services/api/fatigueAlarmService'
+import {
+  requestWithdrawal, getWalletBalance, getTransactionHistory,
+  detectOperator, MOBILE_MONEY_OPERATORS
+} from '../../services/api/mobileMoneyService'
 
 import iconUrl from 'leaflet/dist/images/marker-icon.png'
 import iconShadow from 'leaflet/dist/images/marker-shadow.png'
@@ -31,74 +39,106 @@ const DARK   = '#1a1d2e'
 const BG     = '#f5f7fb'
 const DAKAR  = [14.7167, -17.4677]
 
+// Icônes Leaflet
 const driverIcon = new L.DivIcon({
-  html: `<div style="width:36px;height:36px;background:${ACCENT};border:3px solid #fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;box-shadow:0 3px 10px rgba(70,128,255,.5)">🏍️</div>`,
-  iconSize:[36,36], iconAnchor:[18,18], className:''
+  html: `<div style="width:38px;height:38px;background:${ACCENT};border:3px solid #fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;box-shadow:0 3px 12px rgba(70,128,255,.6)">🏍️</div>`,
+  iconSize:[38,38], iconAnchor:[19,19], className:''
 })
 const pickupIcon = new L.DivIcon({
-  html: `<div style="width:18px;height:18px;background:${GREEN};border:3px solid #fff;border-radius:50%;box-shadow:0 2px 8px rgba(0,0,0,.4)"></div>`,
-  iconSize:[18,18], iconAnchor:[9,9], className:''
+  html: `<div style="width:16px;height:16px;background:${GREEN};border:3px solid #fff;border-radius:50%;box-shadow:0 2px 8px rgba(0,0,0,.5)"></div>`,
+  iconSize:[16,16], iconAnchor:[8,8], className:''
 })
 const destIcon = new L.DivIcon({
-  html: `<div style="width:18px;height:18px;background:${RED};border:3px solid #fff;border-radius:50%;box-shadow:0 2px 8px rgba(0,0,0,.4)"></div>`,
-  iconSize:[18,18], iconAnchor:[9,9], className:''
+  html: `<div style="width:16px;height:16px;background:${RED};border:3px solid #fff;border-radius:50%;box-shadow:0 2px 8px rgba(0,0,0,.5)"></div>`,
+  iconSize:[16,16], iconAnchor:[8,8], className:''
 })
 
 function RecenterMap({ pos }) {
   const map = useMap()
-  useEffect(() => { if (pos) map.flyTo(pos, 15, { duration: 1 }) }, [pos, map])
+  useEffect(() => { if (pos) map.flyTo(pos, 15, { duration: 0.8 }) }, [pos, map])
   return null
 }
 
-// Zones de forte demande (heatmap)
 const HOTSPOTS = [
-  { pos:[14.6951,-17.4437], radius:400, intensity:'high',   label:'Plateau',    color:RED   },
-  { pos:[14.7167,-17.4677], radius:350, intensity:'medium', label:'Sacré-Cœur', color:ORANGE },
-  { pos:[14.7478,-17.5277], radius:300, intensity:'low',    label:'Almadies',   color:GREEN  },
-  { pos:[14.7025,-17.4560], radius:300, intensity:'medium', label:'Médina',     color:ORANGE },
-  { pos:[14.7533,-17.4996], radius:250, intensity:'low',    label:'Yoff',       color:GREEN  },
+  { pos:[14.6951,-17.4437], radius:400, label:'Plateau',    color:RED   },
+  { pos:[14.7167,-17.4677], radius:350, label:'Sacré-Cœur', color:ORANGE },
+  { pos:[14.7478,-17.5277], radius:300, label:'Almadies',   color:GREEN  },
+  { pos:[14.7025,-17.4560], radius:300, label:'Médina',     color:ORANGE },
+  { pos:[14.7533,-17.4996], radius:250, label:'Yoff',       color:GREEN  },
 ]
 
-/* ─── CHAT CONDUCTEUR ─── */
+// OSRM routing
+async function getRoute(from, to) {
+  try {
+    const url = `https://router.project-osrm.org/route/v1/driving/${from[1]},${from[0]};${to[1]},${to[0]}?overview=full&geometries=geojson`
+    const res = await fetch(url)
+    const data = await res.json()
+    if (data.routes?.[0]) {
+      const r = data.routes[0]
+      return {
+        coords: r.geometry.coordinates.map(c => [c[1], c[0]]),
+        distance: (r.distance / 1000).toFixed(1),
+        duration: Math.round(r.duration / 60),
+      }
+    }
+  } catch {}
+  return null
+}
+
+// Son d'alerte nouvelle course
+function playAlertSound() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)()
+    const play = (freq, start, dur) => {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.connect(gain); gain.connect(ctx.destination)
+      osc.frequency.value = freq
+      osc.type = 'sine'
+      gain.gain.setValueAtTime(0.4, ctx.currentTime + start)
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + start + dur)
+      osc.start(ctx.currentTime + start)
+      osc.stop(ctx.currentTime + start + dur)
+    }
+    play(880, 0, 0.15); play(1100, 0.18, 0.15); play(1320, 0.36, 0.2)
+    if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 400])
+  } catch {}
+}
+
+/* ── CHAT ── */
 function DriverChat({ rideId, passengerName, onClose }) {
-  const [msgs, setMsgs] = useState([
-    { id:1, role:'passenger', text:"Je descends maintenant", ts:new Date() }
-  ])
+  const [msgs, setMsgs] = useState([{ id:1, role:'passenger', text:"J'arrive dans 2 min", ts:new Date() }])
   const [input, setInput] = useState('')
   const bottomRef = useRef(null)
   const quick = getQuickMessages('driver')
-
   useEffect(() => bottomRef.current?.scrollIntoView({ behavior:'smooth' }), [msgs])
-
   const send = async (text) => {
     if (!text.trim()) return
-    const msg = { id:Date.now(), role:'driver', text:text.trim(), ts:new Date() }
-    setMsgs(p => [...p, msg])
+    setMsgs(p => [...p, { id:Date.now(), role:'driver', text:text.trim(), ts:new Date() }])
     setInput('')
     await sendMessage({ rideId, senderId:'driver', senderRole:'driver', text:text.trim() })
   }
-
   return (
     <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.7)', zIndex:3000, display:'flex', flexDirection:'column' }}>
       <div style={{ flex:1 }} onClick={onClose} />
       <div style={{ background:'#fff', borderRadius:'20px 20px 0 0', maxHeight:'65vh', display:'flex', flexDirection:'column' }}>
-        <div style={{ padding:'14px 18px', borderBottom:'1px solid #f1f5f9', display:'flex', justifyContent:'space-between' }}>
-          <div><div style={{ fontWeight:700, fontSize:14 }}>💬 {passengerName}</div><div style={{ fontSize:11, color:'#64748b' }}>Client</div></div>
+        <div style={{ padding:'14px 18px', borderBottom:'1px solid #f1f5f9', display:'flex', justifyContent:'space-between', alignItems:'center' }}>
+          <div><div style={{ fontWeight:700, fontSize:14 }}>💬 {passengerName}</div><div style={{ fontSize:11, color:'#64748b' }}>Numéro masqué</div></div>
           <button onClick={onClose} style={{ border:'none', background:'#f1f5f9', borderRadius:'50%', width:30, height:30, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}><FiX size={14}/></button>
         </div>
-        <div style={{ flex:1, overflowY:'auto', padding:'10px 14px', display:'flex', flexDirection:'column', gap:6, minHeight:100, maxHeight:240 }}>
+        <div style={{ flex:1, overflowY:'auto', padding:'10px 14px', display:'flex', flexDirection:'column', gap:6, minHeight:80, maxHeight:200 }}>
           {msgs.map(m => (
             <div key={m.id} style={{ alignSelf:m.role==='driver'?'flex-end':'flex-start', maxWidth:'80%' }}>
-              <div style={{ background:m.role==='driver'?ACCENT:'#f1f5f9', color:m.role==='driver'?'#fff':DARK, borderRadius:m.role==='driver'?'16px 16px 4px 16px':'16px 16px 16px 4px', padding:'9px 13px', fontSize:12 }}>{m.text}</div>
+              <div style={{ background:m.role==='driver'?ACCENT:'#f1f5f9', color:m.role==='driver'?'#fff':DARK, borderRadius:m.role==='driver'?'16px 16px 4px 16px':'16px 16px 16px 4px', padding:'8px 12px', fontSize:12 }}>{m.text}</div>
             </div>
           ))}
           <div ref={bottomRef} />
         </div>
-        <div style={{ padding:'6px 12px', display:'flex', gap:5, overflowX:'auto', borderTop:'1px solid #f1f5f9' }}>
+        <div style={{ padding:'5px 12px', display:'flex', gap:5, overflowX:'auto', borderTop:'1px solid #f1f5f9' }}>
           {quick.map((q,i) => <button key={i} onClick={() => send(q)} style={{ flexShrink:0, padding:'5px 10px', background:'#f1f5f9', border:'none', borderRadius:20, fontSize:11, cursor:'pointer', whiteSpace:'nowrap' }}>{q}</button>)}
         </div>
         <div style={{ padding:'8px 14px 18px', display:'flex', gap:7 }}>
-          <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key==='Enter'&&send(input)} placeholder="Message…" style={{ flex:1, border:'1.5px solid #e2e8f0', borderRadius:20, padding:'9px 14px', fontSize:12, outline:'none' }} />
+          <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key==='Enter'&&send(input)} placeholder="Message…" style={{ flex:1, border:'1.5px solid #e2e8f0', borderRadius:20, padding:'8px 14px', fontSize:12, outline:'none' }} />
           <button onClick={() => send(input)} style={{ width:40, height:40, background:ACCENT, border:'none', borderRadius:'50%', color:'#fff', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}><FiNavigation size={16}/></button>
         </div>
       </div>
@@ -106,40 +146,238 @@ function DriverChat({ rideId, passengerName, onClose }) {
   )
 }
 
-/* ─── ONGLET ACCUEIL CONDUCTEUR ─── */
-function HomeDriverTab({ driverPos, online, onToggleOnline }) {
+/* ── MODAL RETRAIT ── */
+function WithdrawalModal({ onClose, walletBalance }) {
+  const [step, setStep]     = useState('form')   // form | confirm | success
+  const [amount, setAmount] = useState('')
+  const [phone, setPhone]   = useState('')
+  const [operator, setOperator] = useState('orange')
+  const [loading, setLoading]   = useState(false)
+  const [error, setError]       = useState('')
+  const detectedOp = phone.length >= 2 ? detectOperator(phone) : null
+
+  const quickAmounts = [5000, 10000, 20000, 50000]
+
+  const handleSubmit = async () => {
+    const amt = parseInt(amount)
+    if (!amt || amt < 500) { setError('Montant minimum: 500 FCFA'); return }
+    if (!phone || phone.length < 9) { setError('Numéro invalide'); return }
+    if (amt > walletBalance) { setError('Solde insuffisant'); return }
+    setError('')
+    setLoading(true)
+    const result = await requestWithdrawal('driver-demo', amt, operator, phone)
+    setLoading(false)
+    if (result?.id || result?.demo) setStep('success')
+    else setError('Erreur de traitement. Réessayez.')
+  }
+
+  return (
+    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.7)', zIndex:3000, display:'flex', flexDirection:'column' }}>
+      <div style={{ flex:1 }} onClick={onClose} />
+      <div style={{ background:'#fff', borderRadius:'24px 24px 0 0', padding:24 }}>
+        <div style={{ width:40, height:4, background:'#e2e8f0', borderRadius:4, margin:'0 auto 16px' }} />
+
+        {step === 'form' && (<>
+          <h3 style={{ fontSize:18, fontWeight:800, color:DARK, margin:'0 0 4px' }}>💸 Retrait</h3>
+          <p style={{ fontSize:12, color:'#64748b', marginBottom:16 }}>Solde disponible: <b style={{ color:GREEN }}>{walletBalance.toLocaleString('fr-FR')} FCFA</b></p>
+
+          {/* Montants rapides */}
+          <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:6, marginBottom:14 }}>
+            {quickAmounts.map(a => (
+              <button key={a} onClick={() => setAmount(String(a))}
+                style={{ padding:'8px 4px', borderRadius:10, border:`1.5px solid ${amount===String(a)?GREEN:'#e2e8f0'}`, background:amount===String(a)?'#f0fdf4':'#fff', fontSize:11, fontWeight:700, color:amount===String(a)?GREEN:DARK, cursor:'pointer' }}>
+                {(a/1000).toFixed(0)}k
+              </button>
+            ))}
+          </div>
+
+          <input type="number" value={amount} onChange={e => setAmount(e.target.value)} placeholder="Montant en FCFA"
+            style={{ width:'100%', padding:'12px 14px', borderRadius:12, border:'1.5px solid #e2e8f0', fontSize:14, marginBottom:12, outline:'none', boxSizing:'border-box' }} />
+
+          {/* Opérateur */}
+          <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8, marginBottom:12 }}>
+            {[{id:'orange',label:'Orange Money',emoji:'🟠'},{id:'wave',label:'Wave',emoji:'🔵'}].map(op => (
+              <button key={op.id} onClick={() => setOperator(op.id)}
+                style={{ padding:'12px 8px', borderRadius:12, border:`2px solid ${operator===op.id?op.id==='orange'?'#ea580c':'#2563eb':'#e2e8f0'}`, background:operator===op.id?op.id==='orange'?'#fff7ed':'#eff6ff':'#fff', cursor:'pointer', textAlign:'center' }}>
+                <div style={{ fontSize:22 }}>{op.emoji}</div>
+                <div style={{ fontSize:11, fontWeight:700, color:operator===op.id?op.id==='orange'?'#ea580c':'#2563eb':DARK, marginTop:3 }}>{op.label}</div>
+              </button>
+            ))}
+          </div>
+
+          <input type="tel" value={phone} onChange={e => setPhone(e.target.value.replace(/\D/g,''))} placeholder="Numéro de téléphone"
+            style={{ width:'100%', padding:'12px 14px', borderRadius:12, border:'1.5px solid #e2e8f0', fontSize:14, marginBottom:4, outline:'none', boxSizing:'border-box' }} />
+          {detectedOp && <div style={{ fontSize:11, color:GREEN, marginBottom:10 }}>✓ {detectedOp} détecté</div>}
+
+          {error && <div style={{ background:'#fee2e2', color:RED, padding:'8px 12px', borderRadius:10, fontSize:12, marginBottom:12 }}>{error}</div>}
+
+          <button onClick={handleSubmit} disabled={loading}
+            style={{ width:'100%', padding:'14px', borderRadius:14, background:GREEN, border:'none', color:'#fff', fontWeight:700, fontSize:15, cursor:'pointer', opacity:loading?.7:1 }}>
+            {loading ? '⏳ Traitement...' : `Retirer ${amount ? parseInt(amount).toLocaleString('fr-FR') : 0} FCFA`}
+          </button>
+          <button onClick={onClose} style={{ width:'100%', padding:'11px', borderRadius:14, background:'transparent', border:'none', color:'#94a3b8', fontSize:13, cursor:'pointer', marginTop:8 }}>Annuler</button>
+        </>)}
+
+        {step === 'success' && (
+          <div style={{ textAlign:'center', padding:'8px 0' }}>
+            <div style={{ width:64, height:64, background:'#f0fdf4', borderRadius:'50%', display:'flex', alignItems:'center', justifyContent:'center', margin:'0 auto 14px' }}>
+              <FiCheck size={28} color={GREEN} />
+            </div>
+            <h3 style={{ fontSize:18, fontWeight:800, color:GREEN, margin:'0 0 8px' }}>Demande envoyée !</h3>
+            <p style={{ fontSize:13, color:'#64748b', marginBottom:20 }}>
+              Votre retrait de <b>{parseInt(amount).toLocaleString('fr-FR')} FCFA</b> vers {operator === 'orange' ? '🟠 Orange Money' : '🔵 Wave'} est en cours.<br/>
+              Vous recevrez un SMS de confirmation.
+            </p>
+            <button onClick={onClose} style={{ width:'100%', padding:'13px', borderRadius:14, background:GREEN, border:'none', color:'#fff', fontWeight:700, fontSize:14, cursor:'pointer' }}>Fermer</button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/* ── ÉCRAN POST-COURSE CONDUCTEUR ── */
+function DriverPostRide({ ride, onClose }) {
+  const [stars, setStars]   = useState(0)
+  const [incident, setIncident] = useState(null)
+  const [done, setDone]     = useState(false)
+  const incidents = ['Comportement', 'No-show', 'Mauvaise adresse', 'Impoli']
+
+  const handleSubmit = () => setDone(true)
+
+  if (done) return (
+    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.75)', display:'flex', alignItems:'flex-end', zIndex:3000 }}>
+      <div style={{ background:'#fff', borderRadius:'24px 24px 0 0', padding:28, width:'100%', textAlign:'center' }}>
+        <div style={{ fontSize:44 }}>🎉</div>
+        <h3 style={{ fontSize:17, fontWeight:800, color:GREEN, margin:'8px 0 6px' }}>Course terminée !</h3>
+        <div style={{ background:BG, borderRadius:14, padding:12, marginBottom:16 }}>
+          <div style={{ fontSize:22, fontWeight:900, color:GREEN }}>{ride?.price?.toLocaleString('fr-FR') || '2 800'} FCFA</div>
+          <div style={{ fontSize:11, color:'#94a3b8' }}>Ajouté à votre portefeuille</div>
+        </div>
+        <button onClick={onClose} style={{ width:'100%', padding:'13px', borderRadius:14, background:ACCENT, border:'none', color:'#fff', fontWeight:700, fontSize:14, cursor:'pointer' }}>Continuer</button>
+      </div>
+    </div>
+  )
+
+  return (
+    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.75)', display:'flex', alignItems:'flex-end', zIndex:3000 }}>
+      <div style={{ background:'#fff', borderRadius:'24px 24px 0 0', padding:22, width:'100%' }}>
+        <div style={{ width:40, height:4, background:'#e2e8f0', borderRadius:4, margin:'0 auto 14px' }} />
+        <h3 style={{ fontSize:16, fontWeight:800, color:DARK, margin:'0 0 4px', textAlign:'center' }}>Notez votre passager</h3>
+        <p style={{ fontSize:12, color:'#64748b', textAlign:'center', marginBottom:14 }}>Comment s'est passé le trajet avec {ride?.passengerName || 'votre passager'} ?</p>
+
+        {/* Étoiles */}
+        <div style={{ display:'flex', justifyContent:'center', gap:10, marginBottom:14 }}>
+          {[1,2,3,4,5].map(s => (
+            <button key={s} onClick={() => setStars(s)}
+              style={{ fontSize:34, background:'transparent', border:'none', cursor:'pointer', filter:stars>=s?'none':'grayscale(1)', transform:stars>=s?'scale(1.15)':'scale(1)', transition:'all .15s' }}>
+              ⭐
+            </button>
+          ))}
+        </div>
+
+        {/* Signalement */}
+        <div style={{ marginBottom:14 }}>
+          <div style={{ fontSize:12, fontWeight:600, color:'#64748b', marginBottom:7 }}>Signaler un problème (optionnel)</div>
+          <div style={{ display:'flex', gap:6, flexWrap:'wrap' }}>
+            {incidents.map(inc => (
+              <button key={inc} onClick={() => setIncident(incident===inc?null:inc)}
+                style={{ padding:'5px 12px', borderRadius:20, border:`1.5px solid ${incident===inc?RED:'#e2e8f0'}`, background:incident===inc?'#fee2e2':'#fff', fontSize:11, fontWeight:600, color:incident===inc?RED:'#374151', cursor:'pointer' }}>
+                {inc}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Gain */}
+        <div style={{ background:'#f0fdf4', borderRadius:14, padding:'10px 14px', marginBottom:14, display:'flex', justifyContent:'space-between', alignItems:'center' }}>
+          <span style={{ fontSize:13, fontWeight:600, color:DARK }}>💰 Gain de la course</span>
+          <span style={{ fontSize:16, fontWeight:800, color:GREEN }}>{ride?.price?.toLocaleString('fr-FR') || '2 800'} FCFA</span>
+        </div>
+
+        <button onClick={handleSubmit} disabled={stars === 0}
+          style={{ width:'100%', padding:'13px', borderRadius:14, background:stars>0?GREEN:'#94a3b8', border:'none', color:'#fff', fontWeight:700, fontSize:14, cursor:stars>0?'pointer':'not-allowed' }}>
+          {stars === 0 ? 'Donnez une note pour continuer' : 'Valider →'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/* ── ONGLET ACCUEIL ── */
+function HomeDriverTab({ driverPos, online, onToggleOnline, walletBalance }) {
   const [incomingRide, setIncomingRide] = useState(null)
   const [activeRide, setActiveRide]     = useState(null)
   const [showChat, setShowChat]         = useState(false)
-  const [rideStep, setRideStep]         = useState(0) // 0=going to pickup, 1=passenger aboard, 2=done
+  const [showPostRide, setShowPostRide] = useState(false)
+  const [rideStep, setRideStep]         = useState(0)
   const [accepting, setAccepting]       = useState(false)
-  const [stats] = useState({ today: { rides:7, earnings:10500, online_hours:'5h 30m', rating:4.8 } })
+  const [rideTimer, setRideTimer]       = useState(20)
+  const [route, setRoute]               = useState(null)
+  const [scheduledPause, setScheduledPause] = useState(null)
+  const [showPauseModal, setShowPauseModal] = useState(false)
+  const [pauseMinutes, setPauseMinutes] = useState(15)
   const timerRef = useRef(null)
+  const countdownRef = useRef(null)
 
-  // Simulation d'une nouvelle demande quand online
+  const todayGoal = 15000
+  const todayEarnings = 10500
+  const goalPct = Math.min((todayEarnings / todayGoal) * 100, 100)
+
+  // Simulation course + timer
   useEffect(() => {
     if (!online) { setIncomingRide(null); return }
     timerRef.current = setTimeout(() => {
-      setIncomingRide({
+      const ride = {
         id: 'ride-' + Date.now(),
         pickup: 'Marché Sandaga, Plateau',
         destination: 'Almadies, Villa 42',
-        price: 2800,
-        distance: '8.2 km',
-        duration: '22 min',
-        passengerName: 'Aïcha D.',
-        passengerRating: 4.9,
+        price: 2800, distance: '8.2 km', duration: '22 min',
+        passengerName: 'Aïcha D.', passengerRating: 4.9,
         service: 'taxi',
-        pickupPos: [14.6947, -17.4392],
-        destPos: [14.7478, -17.5277],
-      })
+        pickupPos:  [14.6947, -17.4392],
+        destPos:    [14.7478, -17.5277],
+        pickupDist: '0.8 km',
+      }
+      setIncomingRide(ride)
+      setRideTimer(20)
+      playAlertSound()
     }, 4000)
     return () => clearTimeout(timerRef.current)
   }, [online])
 
+  // Compte à rebours 20s
+  useEffect(() => {
+    if (!incomingRide) { clearInterval(countdownRef.current); return }
+    countdownRef.current = setInterval(() => {
+      setRideTimer(t => {
+        if (t <= 1) { clearInterval(countdownRef.current); setIncomingRide(null); return 20 }
+        return t - 1
+      })
+    }, 1000)
+    return () => clearInterval(countdownRef.current)
+  }, [incomingRide])
+
+  // Calculer itinéraire réel OSRM
+  useEffect(() => {
+    if (!activeRide) { setRoute(null); return }
+    const target = rideStep === 0 ? activeRide.pickupPos : activeRide.destPos
+    getRoute(driverPos, target).then(r => setRoute(r))
+  }, [activeRide, rideStep, driverPos])
+
+  // Pause programmée
+  useEffect(() => {
+    if (!scheduledPause) return
+    const diff = scheduledPause - Date.now()
+    if (diff <= 0) { setScheduledPause(null); return }
+    const t = setTimeout(() => { setScheduledPause(null) }, diff)
+    return () => clearTimeout(t)
+  }, [scheduledPause])
+
   const handleAccept = async () => {
     if (!incomingRide) return
     setAccepting(true)
+    clearInterval(countdownRef.current)
     await acceptRide(incomingRide.id, 'driver-demo')
     setActiveRide(incomingRide)
     setIncomingRide(null)
@@ -147,98 +385,144 @@ function HomeDriverTab({ driverPos, online, onToggleOnline }) {
     setAccepting(false)
   }
 
-  const handleDecline = () => setIncomingRide(null)
+  const handleDecline = () => { clearInterval(countdownRef.current); setIncomingRide(null) }
 
   const advanceStep = () => {
-    if (rideStep < 2) setRideStep(r => r + 1)
-    else { setActiveRide(null); setRideStep(0) }
+    if (rideStep < 2) { setRideStep(r => r + 1) }
+    else {
+      setShowPostRide(true)
+    }
   }
 
-  const stepLabels = ['En route vers le client', 'Client à bord — en route', 'Course terminée !']
-  const stepActions = ['Arrivé au point de départ', 'Déposer le client', 'Terminer la course']
+  const stepLabels  = ['🚗 En route vers le client', '🧑 Client à bord — en route', '🏁 Destination atteinte']
+  const stepActions = ['✓ Arrivé au départ', '✓ Client déposé', '✓ Terminer la course']
+  const stepColors  = [ACCENT, ORANGE, GREEN]
+
+  const pauseRemaining = scheduledPause ? Math.ceil((scheduledPause - Date.now()) / 60000) : 0
 
   return (
     <div style={{ height:'100%', display:'flex', flexDirection:'column', position:'relative' }}>
+
       {/* Carte */}
       <div style={{ flex:1, position:'relative' }}>
         <MapContainer center={driverPos} zoom={14} style={{ height:'100%', width:'100%' }} zoomControl={false} attributionControl={false}>
           <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" maxZoom={19} />
           <RecenterMap pos={driverPos} />
-          {/* Position conducteur */}
           <Marker position={driverPos} icon={driverIcon}><Popup>📍 Vous</Popup></Marker>
-          {/* Course active */}
           {activeRide && <>
-            <Marker position={activeRide.pickupPos} icon={pickupIcon}><Popup>🟢 {activeRide.pickup}</Popup></Marker>
-            <Marker position={activeRide.destPos}   icon={destIcon}><Popup>🔴 {activeRide.destination}</Popup></Marker>
-            <Polyline positions={[driverPos, activeRide.pickupPos, activeRide.destPos]} color={ACCENT} weight={4} opacity={0.7} dashArray="8 4" />
+            {rideStep === 0 && <Marker position={activeRide.pickupPos} icon={pickupIcon}><Popup>🟢 {activeRide.pickup}</Popup></Marker>}
+            <Marker position={activeRide.destPos} icon={destIcon}><Popup>🔴 {activeRide.destination}</Popup></Marker>
+            {route?.coords && <Polyline positions={route.coords} color={stepColors[rideStep]} weight={5} opacity={0.85} />}
           </>}
-          {/* Heatmap zones demande */}
           {!activeRide && online && HOTSPOTS.map((h, i) => (
-            <Circle key={i} center={h.pos} radius={h.radius} pathOptions={{ color:h.color, fillColor:h.color, fillOpacity:0.12, weight:1 }}>
-              <Popup>{h.label} — Forte demande</Popup>
+            <Circle key={i} center={h.pos} radius={h.radius}
+              pathOptions={{ color:h.color, fillColor:h.color, fillOpacity:0.12, weight:1.5 }}>
+              <Popup><b>{h.label}</b> — Forte demande</Popup>
             </Circle>
           ))}
         </MapContainer>
 
         {/* Header */}
-        <div style={{ position:'absolute', top:0, left:0, right:0, zIndex:900, padding:'12px 16px', background:'linear-gradient(to bottom,rgba(0,0,0,.5),transparent)', pointerEvents:'none' }}>
+        <div style={{ position:'absolute', top:0, left:0, right:0, zIndex:900, padding:'12px 16px', background:'linear-gradient(to bottom,rgba(0,0,0,.55),transparent)', pointerEvents:'none' }}>
           <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center' }}>
             <div style={{ color:'#fff' }}>
-              <div style={{ fontSize:11, opacity:.8 }}>LiviGo Conducteur</div>
-              <div style={{ fontSize:15, fontWeight:700 }}>Amadou Diallo</div>
+              <div style={{ fontSize:10, opacity:.8 }}>LiviGo Conducteur</div>
+              <div style={{ fontSize:14, fontWeight:700 }}>Amadou Diallo</div>
             </div>
-            <div style={{ display:'flex', gap:8, pointerEvents:'all' }}>
-              <div style={{ background:'rgba(255,255,255,.95)', borderRadius:20, padding:'5px 12px', display:'flex', alignItems:'center', gap:6, fontSize:12, fontWeight:700, color: online ? GREEN : '#94a3b8', cursor:'pointer' }} onClick={onToggleOnline}>
-                {online ? <FiToggleRight size={18} color={GREEN}/> : <FiToggleLeft size={18} color="#94a3b8"/>}
-                {online ? t('online') : t('offline')}
+            <div style={{ display:'flex', gap:6, pointerEvents:'all' }}>
+              {scheduledPause && (
+                <div style={{ background:'rgba(245,158,11,.9)', borderRadius:20, padding:'5px 10px', fontSize:11, fontWeight:700, color:'#fff' }}>
+                  ☕ Pause dans {pauseRemaining}min
+                </div>
+              )}
+              <div
+                onClick={onToggleOnline}
+                style={{ background: online ? `rgba(34,197,94,.95)` : 'rgba(255,255,255,.95)', borderRadius:20, padding:'6px 12px', display:'flex', alignItems:'center', gap:6, fontSize:12, fontWeight:700, color: online ? '#fff' : '#94a3b8', cursor:'pointer' }}>
+                {online ? <FiToggleRight size={18}/> : <FiToggleLeft size={18}/>}
+                {online ? 'En ligne' : 'Hors ligne'}
               </div>
             </div>
           </div>
         </div>
 
-        {/* Stats rapides */}
-        <div style={{ position:'absolute', bottom:16, left:16, right:16, zIndex:900, display:'flex', gap:8 }}>
-          {[{v:`${stats.today.rides}`, l:'Courses', c:ACCENT},{v:`${stats.today.earnings}`, l:'FCFA', c:GREEN},{v:`${stats.today.rating}⭐`, l:'Note', c:ORANGE},{v:stats.today.online_hours, l:'En ligne', c:'#64748b'}].map((s,i) => (
-            <div key={i} style={{ flex:1, background:'rgba(255,255,255,.95)', borderRadius:12, padding:'8px 4px', textAlign:'center' }}>
-              <div style={{ fontSize:13, fontWeight:800, color:s.c }}>{s.v}</div>
+        {/* Boutons flottants */}
+        <div style={{ position:'absolute', right:14, bottom:90, zIndex:900, display:'flex', flexDirection:'column', gap:8 }}>
+          <button onClick={() => setShowPauseModal(true)}
+            style={{ width:40, height:40, background:'#fff', border:'none', borderRadius:'50%', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', boxShadow:'0 2px 8px rgba(0,0,0,.2)' }}>
+            <FiMoon size={17} color={ORANGE} />
+          </button>
+        </div>
+
+        {/* Stats bottom */}
+        <div style={{ position:'absolute', bottom:12, left:12, right:12, zIndex:900, display:'flex', gap:6 }}>
+          {[
+            { v:'10 500', l:'FCFA', c:GREEN },
+            { v:'7', l:'Courses', c:ACCENT },
+            { v:'4.8★', l:'Note', c:ORANGE },
+            { v:`${Math.round(goalPct)}%`, l:'Objectif', c: goalPct >= 100 ? GREEN : '#64748b' },
+          ].map((s,i) => (
+            <div key={i} style={{ flex:1, background:'rgba(255,255,255,.94)', borderRadius:10, padding:'7px 4px', textAlign:'center' }}>
+              <div style={{ fontSize:12, fontWeight:800, color:s.c }}>{s.v}</div>
               <div style={{ fontSize:9, color:'#94a3b8' }}>{s.l}</div>
             </div>
           ))}
         </div>
       </div>
 
-      {/* Course active */}
-      {activeRide && (
-        <div style={{ background:'#fff', borderRadius:'20px 20px 0 0', padding:'16px 16px 20px', boxShadow:'0 -6px 24px rgba(0,0,0,.15)', marginTop:'-20px', zIndex:10, position:'relative' }}>
-          <div style={{ width:40, height:4, background:'#e2e8f0', borderRadius:4, margin:'0 auto 12px' }} />
-          <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:12 }}>
-            <div>
-              <div style={{ fontSize:11, color:ACCENT, fontWeight:600 }}>{stepLabels[rideStep]}</div>
-              <div style={{ fontSize:14, fontWeight:700, color:DARK }}>{rideStep === 0 ? activeRide.pickup : activeRide.destination}</div>
-            </div>
-            <div style={{ textAlign:'right' }}>
-              <div style={{ fontSize:18, fontWeight:800, color:GREEN }}>{activeRide.price} F</div>
-              <div style={{ fontSize:11, color:'#94a3b8' }}>{activeRide.distance}</div>
+      {/* Objectif journalier */}
+      {online && !activeRide && (
+        <div style={{ background:'#fff', padding:'10px 16px 6px', borderTop:'1px solid #f1f5f9' }}>
+          <div style={{ display:'flex', justifyContent:'space-between', fontSize:11, marginBottom:4 }}>
+            <span style={{ fontWeight:600, color:DARK }}>🎯 Objectif journalier</span>
+            <span style={{ color: goalPct >= 100 ? GREEN : '#64748b', fontWeight:700 }}>{todayEarnings.toLocaleString('fr-FR')} / {todayGoal.toLocaleString('fr-FR')} FCFA</span>
+          </div>
+          <div style={{ height:5, background:'#f1f5f9', borderRadius:3, overflow:'hidden' }}>
+            <div style={{ height:'100%', width:`${goalPct}%`, background: goalPct >= 100 ? GREEN : ACCENT, borderRadius:3, transition:'width .5s' }} />
+          </div>
+          {goalPct >= 100 && <div style={{ fontSize:11, color:GREEN, fontWeight:700, marginTop:4 }}>🏆 Objectif atteint ! Bravo !</div>}
+        </div>
+      )}
+
+      {/* Route info */}
+      {activeRide && route && (
+        <div style={{ background:'#fff', padding:'8px 16px', borderTop:'1px solid #f1f5f9', display:'flex', gap:16, alignItems:'center' }}>
+          <div style={{ textAlign:'center' }}>
+            <div style={{ fontSize:15, fontWeight:800, color:ACCENT }}>{route.distance} km</div>
+            <div style={{ fontSize:9, color:'#94a3b8' }}>Distance</div>
+          </div>
+          <div style={{ textAlign:'center' }}>
+            <div style={{ fontSize:15, fontWeight:800, color:ORANGE }}>{route.duration} min</div>
+            <div style={{ fontSize:9, color:'#94a3b8' }}>ETA</div>
+          </div>
+          <div style={{ flex:1 }}>
+            <div style={{ fontSize:11, fontWeight:600, color:stepColors[rideStep] }}>{stepLabels[rideStep]}</div>
+            <div style={{ fontSize:12, fontWeight:700, color:DARK, marginTop:1 }}>
+              {rideStep === 0 ? activeRide.pickup : activeRide.destination}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Course active — boutons */}
+      {activeRide && (
+        <div style={{ background:'#fff', padding:'10px 16px 14px', boxShadow:'0 -4px 20px rgba(0,0,0,.08)' }}>
           <div style={{ display:'flex', gap:8 }}>
             <button onClick={() => setShowChat(true)} style={{ width:44, height:44, background:BG, border:'none', borderRadius:12, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}><FiMessageSquare size={18} color={ACCENT}/></button>
-            <button onClick={() => window.open(`tel:+221770000000`)} style={{ width:44, height:44, background:BG, border:'none', borderRadius:12, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}><FiPhone size={18} color={GREEN}/></button>
-            <button onClick={advanceStep} style={{ flex:1, padding:'12px', background: rideStep===2 ? GREEN : ACCENT, border:'none', borderRadius:12, color:'#fff', fontWeight:700, fontSize:13, cursor:'pointer' }}>
-              {rideStep===2 ? '✓ Terminer' : stepActions[rideStep]}
+            <button onClick={() => window.open('tel:+221770000000')} style={{ width:44, height:44, background:BG, border:'none', borderRadius:12, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}><FiPhone size={18} color={GREEN}/></button>
+            <button onClick={advanceStep} style={{ flex:1, padding:'12px', background:rideStep===2?GREEN:ACCENT, border:'none', borderRadius:12, color:'#fff', fontWeight:700, fontSize:13, cursor:'pointer' }}>
+              {stepActions[rideStep]}
             </button>
           </div>
         </div>
       )}
 
-      {/* Pas de course active */}
+      {/* En attente */}
       {!activeRide && (
-        <div style={{ background:'#fff', padding:'12px 16px 20px', marginTop:'-8px', zIndex:10, position:'relative', borderRadius:'20px 20px 0 0' }}>
-          <div style={{ width:40, height:4, background:'#e2e8f0', borderRadius:4, margin:'0 auto 10px' }} />
-          <div style={{ textAlign:'center', padding:'4px 0 8px' }}>
+        <div style={{ background:'#fff', padding:'10px 16px 14px', borderTop:'1px solid #f1f5f9' }}>
+          <div style={{ textAlign:'center' }}>
             {online
-              ? <p style={{ fontSize:13, color:'#64748b', margin:0 }}>🔍 En attente d'une course… Les zones colorées = forte demande</p>
-              : <p style={{ fontSize:13, color:'#94a3b8', margin:0 }}>Activez le mode en ligne pour recevoir des courses</p>
+              ? <p style={{ fontSize:12, color:'#64748b', margin:0 }}>🔍 Recherche de courses… <span style={{ color:RED }}>●</span> Rouge = zone forte demande</p>
+              : <p style={{ fontSize:12, color:'#94a3b8', margin:0 }}>Activez le mode en ligne pour recevoir des courses</p>
             }
           </div>
         </div>
@@ -246,29 +530,46 @@ function HomeDriverTab({ driverPos, online, onToggleOnline }) {
 
       {/* Modal nouvelle course */}
       {incomingRide && (
-        <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.65)', display:'flex', alignItems:'flex-end', zIndex:2000 }}>
-          <div style={{ background:'#fff', borderRadius:'24px 24px 0 0', padding:24, width:'100%' }}>
-            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:14 }}>
-              <div>
-                <div style={{ fontWeight:800, fontSize:18, color:DARK }}>🔔 Nouvelle course !</div>
-                <div style={{ fontSize:12, color:'#64748b' }}>Répondez dans 20s</div>
+        <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.7)', display:'flex', alignItems:'flex-end', zIndex:2000 }}>
+          <div style={{ background:'#fff', borderRadius:'24px 24px 0 0', padding:22, width:'100%' }}>
+
+            {/* Timer */}
+            <div style={{ marginBottom:14 }}>
+              <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:6 }}>
+                <div style={{ fontWeight:800, fontSize:17, color:DARK }}>🔔 Nouvelle course !</div>
+                <div style={{ width:40, height:40, borderRadius:'50%', border:`3px solid ${rideTimer > 10 ? GREEN : RED}`, display:'flex', alignItems:'center', justifyContent:'center', fontSize:16, fontWeight:800, color:rideTimer > 10 ? GREEN : RED }}>
+                  {rideTimer}
+                </div>
               </div>
-              <div style={{ textAlign:'right' }}>
-                <div style={{ fontSize:22, fontWeight:900, color:GREEN }}>{incomingRide.price} F</div>
-                <div style={{ fontSize:11, color:'#94a3b8' }}>{incomingRide.distance} · {incomingRide.duration}</div>
+              <div style={{ height:4, background:'#f1f5f9', borderRadius:2, overflow:'hidden' }}>
+                <div style={{ height:'100%', width:`${(rideTimer/20)*100}%`, background:rideTimer > 10 ? GREEN : RED, borderRadius:2, transition:'width 1s linear' }} />
               </div>
             </div>
-            <div style={{ background:BG, borderRadius:14, padding:12, marginBottom:14 }}>
-              <div style={{ display:'flex', gap:8, marginBottom:4, alignItems:'center' }}>
-                <div style={{ width:8, height:8, borderRadius:'50%', background:GREEN, flexShrink:0 }} />
+
+            {/* Détails course */}
+            <div style={{ background:BG, borderRadius:14, padding:12, marginBottom:12 }}>
+              <div style={{ display:'flex', justifyContent:'space-between', marginBottom:8 }}>
+                <div>
+                  <div style={{ fontSize:20, fontWeight:900, color:GREEN }}>{incomingRide.price.toLocaleString('fr-FR')} FCFA</div>
+                  <div style={{ fontSize:11, color:'#94a3b8' }}>{incomingRide.distance} · {incomingRide.duration}</div>
+                </div>
+                <div style={{ textAlign:'right' }}>
+                  <div style={{ fontSize:11, fontWeight:700, color:ORANGE }}>📍 {incomingRide.pickupDist} de vous</div>
+                  <div style={{ fontSize:11, color:'#94a3b8' }}>Pickup distance</div>
+                </div>
+              </div>
+              <div style={{ display:'flex', gap:7, alignItems:'center', marginBottom:4 }}>
+                <div style={{ width:8, height:8, borderRadius:'50%', background:GREEN }} />
                 <span style={{ fontSize:12 }}>{incomingRide.pickup}</span>
               </div>
-              <div style={{ marginLeft:2, borderLeft:'1px dashed #e2e8f0', height:6 }} />
-              <div style={{ display:'flex', gap:8, alignItems:'center' }}>
-                <div style={{ width:8, height:8, borderRadius:'50%', background:RED, flexShrink:0 }} />
+              <div style={{ marginLeft:3, borderLeft:'1px dashed #e2e8f0', height:8 }} />
+              <div style={{ display:'flex', gap:7, alignItems:'center' }}>
+                <div style={{ width:8, height:8, borderRadius:'50%', background:RED }} />
                 <span style={{ fontSize:12 }}>{incomingRide.destination}</span>
               </div>
             </div>
+
+            {/* Passager */}
             <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:14 }}>
               <div style={{ width:40, height:40, borderRadius:'50%', background:'#dbeafe', display:'flex', alignItems:'center', justifyContent:'center', fontWeight:700, color:ACCENT }}>AD</div>
               <div>
@@ -276,115 +577,248 @@ function HomeDriverTab({ driverPos, online, onToggleOnline }) {
                 <div style={{ fontSize:11, color:'#64748b' }}>⭐ {incomingRide.passengerRating} · Client vérifié</div>
               </div>
             </div>
+
             <div style={{ display:'flex', gap:10 }}>
-              <button onClick={handleDecline} style={{ flex:1, padding:'14px', borderRadius:14, background:'#f1f5f9', border:'none', color:'#64748b', fontWeight:700, fontSize:14, cursor:'pointer' }}><FiX size={16}/> Refuser</button>
-              <button onClick={handleAccept} disabled={accepting} style={{ flex:2, padding:'14px', borderRadius:14, background:GREEN, border:'none', color:'#fff', fontWeight:700, fontSize:14, cursor:'pointer', opacity: accepting ? .7 : 1 }}>
-                {accepting ? '…' : <><FiCheck size={16}/> Accepter</>}
+              <button onClick={handleDecline} style={{ flex:1, padding:'13px', borderRadius:14, background:'#f1f5f9', border:'none', color:'#64748b', fontWeight:700, cursor:'pointer' }}>
+                <FiX size={15}/> Refuser
+              </button>
+              <button onClick={handleAccept} disabled={accepting} style={{ flex:2, padding:'13px', borderRadius:14, background:GREEN, border:'none', color:'#fff', fontWeight:700, cursor:'pointer', opacity:accepting?.7:1 }}>
+                {accepting ? '…' : <><FiCheck size={15}/> Accepter</>}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {showChat && <DriverChat rideId={activeRide?.id || 'demo'} passengerName={activeRide?.passengerName || 'Client'} onClose={() => setShowChat(false)} />}
+      {/* Modal pause programmée */}
+      {showPauseModal && (
+        <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.7)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:3000, padding:20 }}>
+          <div style={{ background:'#fff', borderRadius:24, padding:24, width:'100%', maxWidth:320 }}>
+            <h3 style={{ fontSize:17, fontWeight:800, color:DARK, margin:'0 0 6px' }}>☕ Pause programmée</h3>
+            <p style={{ fontSize:12, color:'#64748b', marginBottom:16 }}>Les clients verront que vous revenez bientôt</p>
+            <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:6, marginBottom:16 }}>
+              {[10,15,20,30].map(m => (
+                <button key={m} onClick={() => setPauseMinutes(m)}
+                  style={{ padding:'8px 4px', borderRadius:10, border:`1.5px solid ${pauseMinutes===m?ORANGE:'#e2e8f0'}`, background:pauseMinutes===m?'#fff7ed':'#fff', fontSize:12, fontWeight:700, color:pauseMinutes===m?ORANGE:DARK, cursor:'pointer' }}>
+                  {m}min
+                </button>
+              ))}
+            </div>
+            <button onClick={() => { setScheduledPause(Date.now() + pauseMinutes*60000); setShowPauseModal(false) }}
+              style={{ width:'100%', padding:'13px', borderRadius:14, background:ORANGE, border:'none', color:'#fff', fontWeight:700, fontSize:14, cursor:'pointer', marginBottom:8 }}>
+              Programmer {pauseMinutes} min de pause
+            </button>
+            <button onClick={() => setShowPauseModal(false)} style={{ width:'100%', padding:'10px', borderRadius:14, background:'transparent', border:'none', color:'#94a3b8', cursor:'pointer' }}>Annuler</button>
+          </div>
+        </div>
+      )}
+
+      {showChat && <DriverChat rideId={activeRide?.id||'demo'} passengerName={activeRide?.passengerName||'Client'} onClose={() => setShowChat(false)} />}
+      {showPostRide && <DriverPostRide ride={activeRide} onClose={() => { setShowPostRide(false); setActiveRide(null); setRideStep(0) }} />}
     </div>
   )
 }
 
-/* ─── GAINS ─── */
+/* ── GAINS + WALLET ── */
 function EarningsTab() {
-  const [period, setPeriod] = useState('today')
+  const [period, setPeriod]       = useState('today')
+  const [showWithdraw, setShowWithdraw] = useState(false)
+  const [walletBal, setWalletBal] = useState(10500)
+
+  useEffect(() => {
+    getWalletBalance('driver-demo').then(b => { if (b?.balance) setWalletBal(b.balance) }).catch(() => {})
+  }, [])
+
   const data = {
-    today:   { total:10500, rides:7,  hours:'5h 30m', bonus:500,  history:[ { time:'08:15', from:'Médina', to:'Plateau',    price:1200, dist:'3.1km' }, { time:'09:40', from:'Almadies', to:'Yoff',      price:1800, dist:'5.2km' }, { time:'11:20', from:'HLM', to:'Sacré-Cœur',     price:1500, dist:'4.0km' }, { time:'14:05', from:'Ouakam', to:'Ngor',        price:2000, dist:'6.1km' }, { time:'16:30', from:'Parcelles', to:'Médina',   price:1800, dist:'5.5km' }, { time:'18:10', from:'UCAD', to:'Almadies',      price:2200, dist:'7.2km' }, ] },
-    week:    { total:72000, rides:48, hours:'36h', bonus:3500, history:[] },
-    month:   { total:280000, rides:187, hours:'145h', bonus:12000, history:[] },
+    today:  { total:10500, rides:7,   hours:'5h 30m', bonus:500,  rate:93,
+      history:[ {time:'08:15',from:'Médina',to:'Plateau',price:1200,dist:'3.1km'}, {time:'09:40',from:'Almadies',to:'Yoff',price:1800,dist:'5.2km'}, {time:'11:20',from:'HLM',to:'Sacré-Cœur',price:1500,dist:'4.0km'}, {time:'14:05',from:'Ouakam',to:'Ngor',price:2000,dist:'6.1km'}, {time:'16:30',from:'Parcelles',to:'Médina',price:1800,dist:'5.5km'}, {time:'18:10',from:'UCAD',to:'Almadies',price:2200,dist:'7.2km'} ] },
+    week:   { total:72000, rides:48,  hours:'36h', bonus:3500, rate:91, history:[] },
+    month:  { total:280000, rides:187, hours:'145h', bonus:12000, rate:94, history:[] },
   }
   const d = data[period]
+
+  // Graphique 7 jours (barres simples)
+  const weekData = [8200,12500,9800,15200,11000,7400,10500]
+  const maxVal = Math.max(...weekData)
+  const jours = ['Lun','Mar','Mer','Jeu','Ven','Sam','Dim']
+
+  // Défis actifs
+  const challenges = [
+    { icon:'🏆', label:'10 courses/jour', progress:7, target:10, reward:2000, color:'#f59e0b' },
+    { icon:'⭐', label:'Note 4.8+ sur 10 courses', progress:8, target:10, reward:1500, color:'#8b5cf6' },
+    { icon:'🌙', label:'5 courses heure de pointe', progress:3, target:5, reward:3000, color:'#06b6d4' },
+  ]
+
   return (
     <div style={{ overflowY:'auto', height:'100%', padding:'16px 16px 80px', boxSizing:'border-box' }}>
-      <h2 style={{ fontSize:20, fontWeight:800, margin:'0 0 14px', color:DARK }}>💰 Mes gains</h2>
-      <div style={{ display:'flex', gap:8, marginBottom:16 }}>
-        {[{id:'today',l:"Aujourd'hui"},{id:'week',l:'Semaine'},{id:'month',l:'Mois'}].map(x => (
+      <h2 style={{ fontSize:20, fontWeight:800, margin:'0 0 14px', color:DARK }}>💰 Gains & Wallet</h2>
+
+      {/* Wallet card */}
+      <div style={{ background:`linear-gradient(135deg,${DARK},#1e3a5f)`, borderRadius:20, padding:'18px 20px', color:'#fff', marginBottom:12 }}>
+        <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start' }}>
+          <div>
+            <div style={{ fontSize:11, opacity:.6 }}>Portefeuille LiviGo</div>
+            <div style={{ fontSize:32, fontWeight:900, marginTop:2 }}>{walletBal.toLocaleString('fr-FR')} <span style={{ fontSize:14 }}>FCFA</span></div>
+          </div>
+          <div style={{ background:'rgba(255,255,255,.15)', borderRadius:12, padding:'6px 12px', fontSize:11, fontWeight:700 }}>🏍️ LiviPro</div>
+        </div>
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8, marginTop:14 }}>
+          <button onClick={() => setShowWithdraw(true)}
+            style={{ padding:'10px', borderRadius:12, background:'rgba(34,197,94,.9)', border:'none', color:'#fff', fontWeight:700, fontSize:12, cursor:'pointer' }}>
+            🟠 Orange Money
+          </button>
+          <button onClick={() => setShowWithdraw(true)}
+            style={{ padding:'10px', borderRadius:12, background:'rgba(37,99,235,.9)', border:'none', color:'#fff', fontWeight:700, fontSize:12, cursor:'pointer' }}>
+            🔵 Wave
+          </button>
+        </div>
+      </div>
+
+      {/* Période */}
+      <div style={{ display:'flex', gap:7, marginBottom:14 }}>
+        {[{id:'today',l:"Auj."},{id:'week',l:'Semaine'},{id:'month',l:'Mois'}].map(x => (
           <button key={x.id} onClick={() => setPeriod(x.id)} style={{ flex:1, padding:'8px', borderRadius:10, background:period===x.id?ACCENT:'#f1f5f9', color:period===x.id?'#fff':'#64748b', border:'none', fontSize:12, fontWeight:600, cursor:'pointer' }}>{x.l}</button>
         ))}
       </div>
-      <div style={{ background:`linear-gradient(135deg,${DARK},#1e3a5f)`, borderRadius:20, padding:'20px', color:'#fff', marginBottom:14, textAlign:'center' }}>
-        <div style={{ fontSize:11, opacity:.6, marginBottom:4 }}>Total gagné</div>
-        <div style={{ fontSize:36, fontWeight:900 }}>{d.total.toLocaleString('fr-FR')} <span style={{ fontSize:16 }}>FCFA</span></div>
-        <div style={{ display:'flex', justifyContent:'center', gap:24, marginTop:14 }}>
-          {[{v:d.rides,l:'Courses'},{v:d.hours,l:'En ligne'},{v:d.bonus.toLocaleString(),l:'Bonus FCFA'}].map((s,i) => (
-            <div key={i} style={{ textAlign:'center' }}><div style={{ fontSize:16, fontWeight:800 }}>{s.v}</div><div style={{ fontSize:10, opacity:.6 }}>{s.l}</div></div>
+
+      {/* Stats */}
+      <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:7, marginBottom:14 }}>
+        {[{v:d.total.toLocaleString('fr-FR'),l:'FCFA',c:GREEN},{v:d.rides,l:'Courses',c:ACCENT},{v:d.hours,l:'En ligne',c:'#64748b'},{v:d.rate+'%',l:'Acceptation',c:ORANGE}].map((s,i) => (
+          <div key={i} style={{ background:'#fff', borderRadius:12, padding:'10px 6px', textAlign:'center', boxShadow:'0 1px 4px rgba(0,0,0,.05)' }}>
+            <div style={{ fontSize:13, fontWeight:800, color:s.c }}>{s.v}</div>
+            <div style={{ fontSize:9, color:'#94a3b8', marginTop:2 }}>{s.l}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Graphique 7 jours */}
+      <div style={{ background:'#fff', borderRadius:16, padding:'14px', marginBottom:14, boxShadow:'0 1px 4px rgba(0,0,0,.05)' }}>
+        <div style={{ fontSize:12, fontWeight:700, color:DARK, marginBottom:12 }}>📈 7 derniers jours</div>
+        <div style={{ display:'flex', alignItems:'flex-end', gap:6, height:60 }}>
+          {weekData.map((v, i) => (
+            <div key={i} style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', gap:3 }}>
+              <div style={{ width:'100%', borderRadius:'3px 3px 0 0', background: i===6 ? ACCENT : '#e2e8f0', height:`${(v/maxVal)*52}px`, minHeight:4 }} />
+              <span style={{ fontSize:9, color:'#94a3b8' }}>{jours[i]}</span>
+            </div>
           ))}
         </div>
+        <div style={{ textAlign:'center', marginTop:6, fontSize:11, color:'#64748b' }}>
+          Meilleure journée: <b style={{ color:GREEN }}>Jeu — 15 200 FCFA</b>
+        </div>
       </div>
-      <button style={{ width:'100%', padding:'13px', borderRadius:14, background:GREEN, border:'none', color:'#fff', fontWeight:700, fontSize:14, cursor:'pointer', marginBottom:14, display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}>
-        💸 Retrait Orange Money / Wave
-      </button>
+
+      {/* Défis actifs */}
+      <div style={{ marginBottom:14 }}>
+        <div style={{ fontSize:13, fontWeight:700, color:DARK, marginBottom:8 }}>🏆 Défis actifs</div>
+        {challenges.map((c, i) => (
+          <div key={i} style={{ background:'#fff', borderRadius:14, padding:'12px 14px', marginBottom:8, boxShadow:'0 1px 4px rgba(0,0,0,.05)' }}>
+            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:6 }}>
+              <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+                <span style={{ fontSize:18 }}>{c.icon}</span>
+                <div>
+                  <div style={{ fontSize:12, fontWeight:600, color:DARK }}>{c.label}</div>
+                  <div style={{ fontSize:11, color:'#94a3b8' }}>{c.progress}/{c.target} · +{c.reward.toLocaleString('fr-FR')} FCFA</div>
+                </div>
+              </div>
+              <div style={{ fontSize:13, fontWeight:800, color:c.color }}>{Math.round((c.progress/c.target)*100)}%</div>
+            </div>
+            <div style={{ height:4, background:'#f1f5f9', borderRadius:2, overflow:'hidden' }}>
+              <div style={{ height:'100%', width:`${(c.progress/c.target)*100}%`, background:c.color, borderRadius:2 }} />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Historique */}
       {period === 'today' && (
         <>
-          <div style={{ fontSize:13, fontWeight:700, color:DARK, marginBottom:10 }}>Détail des courses</div>
+          <div style={{ fontSize:13, fontWeight:700, color:DARK, marginBottom:8 }}>Courses du jour</div>
           {d.history.map((h, i) => (
-            <div key={i} style={{ background:'#fff', borderRadius:14, padding:'12px 14px', marginBottom:8, display:'flex', alignItems:'center', gap:12, boxShadow:'0 1px 4px rgba(0,0,0,.05)' }}>
-              <div style={{ width:36, height:36, borderRadius:10, background:BG, display:'flex', alignItems:'center', justifyContent:'center', fontSize:11, fontWeight:700, color:ACCENT, flexShrink:0 }}>{h.time}</div>
+            <div key={i} style={{ background:'#fff', borderRadius:12, padding:'11px 14px', marginBottom:7, display:'flex', alignItems:'center', gap:11, boxShadow:'0 1px 4px rgba(0,0,0,.04)' }}>
+              <div style={{ width:34, height:34, borderRadius:9, background:BG, display:'flex', alignItems:'center', justifyContent:'center', fontSize:10, fontWeight:700, color:ACCENT, flexShrink:0 }}>{h.time}</div>
               <div style={{ flex:1 }}>
                 <div style={{ fontSize:12, fontWeight:600, color:DARK }}>{h.from} → {h.to}</div>
-                <div style={{ fontSize:11, color:'#94a3b8' }}>{h.dist}</div>
+                <div style={{ fontSize:10, color:'#94a3b8' }}>{h.dist}</div>
               </div>
               <div style={{ fontSize:14, fontWeight:800, color:GREEN }}>{h.price} F</div>
             </div>
           ))}
         </>
       )}
+
+      {showWithdraw && <WithdrawalModal walletBalance={walletBal} onClose={() => setShowWithdraw(false)} />}
     </div>
   )
 }
 
-/* ─── PROFIL CONDUCTEUR ─── */
+/* ── PROFIL ── */
 function DriverProfileTab() {
   const docs = [
-    { label:"Permis de conduire", expires:"15 Déc 2026", ok:true },
-    { label:"Assurance",          expires:"01 Mar 2027", ok:true },
-    { label:"Visite technique",   expires:"30 Nov 2026", ok:true },
-    { label:"CNI",                expires:"N/A",          ok:true },
+    { label:'Permis de conduire', expires:'15 Déc 2026', ok:true },
+    { label:'Assurance',          expires:'01 Mar 2027', ok:true },
+    { label:'Visite technique',   expires:'30 Nov 2026', ok:true },
+    { label:'CNI',                expires:'N/A',          ok:true },
+  ]
+  const badges = [
+    { emoji:'⭐', label:'Top Conducteur', color:'#fef3c7', tc:'#92400e' },
+    { emoji:'⚡', label:'Ultra Rapide',   color:'#dbeafe', tc:'#1e40af' },
+    { emoji:'💎', label:'LiviPro',        color:'#ede9fe', tc:'#5b21b6' },
   ]
   const menu = [
-    { icon:<FiStar size={18}/>, label:'Mes évaluations', val:'4.8 ★ sur 312 courses', c:'#fef3c7', ic:ORANGE },
-    { icon:<FiFileText size={18}/>, label:'Documents', val:'Tous à jour ✓', c:'#dcfce7', ic:GREEN },
-    { icon:<FiShield size={18}/>, label:'Assurance LiviGo', val:'Couverture accidents', c:'#dbeafe', ic:ACCENT },
-    { icon:<FiTrendingUp size={18}/>, label:'LiviPro Premium', val:'Réduisez vos commissions', c:'#ede9fe', ic:'#7c3aed' },
-    { icon:<FiPhone size={18}/>, label:'Support conducteur', val:'24/7 dédié', c:'#f3f4f6', ic:'#374151' },
+    { icon:<FiStar size={17}/>,      label:'Mes évaluations',  val:'4.8 ★ sur 312 courses', c:'#fef3c7', ic:ORANGE },
+    { icon:<FiAward size={17}/>,     label:'Badges & défis',   val:'3 badges obtenus',       c:'#ede9fe', ic:'#7c3aed' },
+    { icon:<FiFileText size={17}/>,  label:'Documents',         val:'Tous à jour ✓',          c:'#dcfce7', ic:GREEN },
+    { icon:<FiShield size={17}/>,    label:'Assurance LiviGo', val:'Couverture accidents',   c:'#dbeafe', ic:ACCENT },
+    { icon:<FiTrendingUp size={17}/>,label:'LiviPro Premium',  val:'Commission -5%',         c:'#f0fdf4', ic:GREEN },
+    { icon:<FiTarget size={17}/>,    label:'Parrainage',        val:'+2 000 FCFA/filleul',   c:'#fff7ed', ic:ORANGE },
+    { icon:<FiPhone size={17}/>,     label:'Support 24/7',     val:'Ligne dédiée conducteur',c:'#f3f4f6', ic:'#374151' },
   ]
+
   return (
     <div style={{ overflowY:'auto', height:'100%', paddingBottom:80 }}>
-      <div style={{ background:`linear-gradient(135deg,${DARK},${ACCENT})`, padding:'28px 20px 24px', color:'#fff', textAlign:'center' }}>
-        <div style={{ width:80, height:80, borderRadius:'50%', background:'rgba(255,255,255,.2)', display:'flex', alignItems:'center', justifyContent:'center', margin:'0 auto 12px', fontSize:32 }}>🏍️</div>
-        <div style={{ fontSize:20, fontWeight:700 }}>Amadou Diallo</div>
-        <div style={{ fontSize:12, opacity:.6, marginTop:3 }}>+221 77 111 22 33 · DK-2023-A</div>
-        <div style={{ display:'flex', justifyContent:'center', gap:28, marginTop:16 }}>
-          {[{v:'4.8',l:'Note ★'},{v:'312',l:'Courses'},{v:'LiviPro',l:'Statut'}].map((s,i) => <div key={i} style={{ textAlign:'center' }}><div style={{ fontSize:18, fontWeight:800 }}>{s.v}</div><div style={{ fontSize:10, opacity:.6 }}>{s.l}</div></div>)}
+      <div style={{ background:`linear-gradient(135deg,${DARK},${ACCENT})`, padding:'26px 20px 22px', color:'#fff', textAlign:'center' }}>
+        <div style={{ width:76, height:76, borderRadius:'50%', background:'rgba(255,255,255,.2)', display:'flex', alignItems:'center', justifyContent:'center', margin:'0 auto 10px', fontSize:30 }}>🏍️</div>
+        <div style={{ fontSize:19, fontWeight:700 }}>Amadou Diallo</div>
+        <div style={{ fontSize:11, opacity:.6, marginTop:2 }}>+221 77 111 22 33 · DK-2023-A</div>
+        <div style={{ display:'flex', justifyContent:'center', gap:24, marginTop:14 }}>
+          {[{v:'4.8',l:'Note ★'},{v:'312',l:'Courses'},{v:'LiviPro',l:'Statut'}].map((s,i) => (
+            <div key={i} style={{ textAlign:'center' }}>
+              <div style={{ fontSize:17, fontWeight:800 }}>{s.v}</div>
+              <div style={{ fontSize:9, opacity:.6 }}>{s.l}</div>
+            </div>
+          ))}
+        </div>
+        {/* Badges */}
+        <div style={{ display:'flex', justifyContent:'center', gap:8, marginTop:12 }}>
+          {badges.map((b,i) => (
+            <div key={i} style={{ background:b.color, borderRadius:20, padding:'4px 10px', display:'flex', alignItems:'center', gap:4 }}>
+              <span style={{ fontSize:12 }}>{b.emoji}</span>
+              <span style={{ fontSize:10, fontWeight:700, color:b.tc }}>{b.label}</span>
+            </div>
+          ))}
         </div>
       </div>
-      <div style={{ padding:16 }}>
-        <div style={{ marginBottom:16 }}>
-          <div style={{ fontSize:13, fontWeight:700, color:DARK, marginBottom:8 }}>📋 Documents</div>
+      <div style={{ padding:14 }}>
+        <div style={{ marginBottom:14 }}>
+          <div style={{ fontSize:12, fontWeight:700, color:DARK, marginBottom:7 }}>📋 Documents</div>
           {docs.map((d, i) => (
-            <div key={i} style={{ display:'flex', justifyContent:'space-between', alignItems:'center', padding:'10px 12px', background:'#fff', borderRadius:12, marginBottom:6, boxShadow:'0 1px 4px rgba(0,0,0,.04)' }}>
+            <div key={i} style={{ display:'flex', justifyContent:'space-between', alignItems:'center', padding:'9px 12px', background:'#fff', borderRadius:11, marginBottom:5, boxShadow:'0 1px 3px rgba(0,0,0,.04)' }}>
               <span style={{ fontSize:12, fontWeight:600, color:DARK }}>{d.label}</span>
               <div style={{ display:'flex', alignItems:'center', gap:6 }}>
-                <span style={{ fontSize:11, color:'#94a3b8' }}>Exp: {d.expires}</span>
+                <span style={{ fontSize:10, color:'#94a3b8' }}>Exp: {d.expires}</span>
                 <span style={{ color:d.ok?GREEN:RED, fontSize:14 }}>{d.ok?'✓':'⚠'}</span>
               </div>
             </div>
           ))}
         </div>
         {menu.map((item,i) => (
-          <button key={i} style={{ width:'100%', display:'flex', alignItems:'center', gap:12, padding:'12px', background:'#fff', borderRadius:12, border:'none', marginBottom:8, cursor:'pointer', textAlign:'left', boxShadow:'0 1px 4px rgba(0,0,0,.04)' }}>
-            <div style={{ width:36, height:36, borderRadius:10, background:item.c, display:'flex', alignItems:'center', justifyContent:'center', color:item.ic }}>{item.icon}</div>
+          <button key={i} style={{ width:'100%', display:'flex', alignItems:'center', gap:11, padding:'11px', background:'#fff', borderRadius:12, border:'none', marginBottom:7, cursor:'pointer', textAlign:'left', boxShadow:'0 1px 3px rgba(0,0,0,.04)' }}>
+            <div style={{ width:34, height:34, borderRadius:9, background:item.c, display:'flex', alignItems:'center', justifyContent:'center', color:item.ic }}>{item.icon}</div>
             <div style={{ flex:1 }}>
-              <div style={{ fontSize:13, fontWeight:600, color:DARK }}>{item.label}</div>
-              <div style={{ fontSize:11, color:'#94a3b8', marginTop:1 }}>{item.val}</div>
+              <div style={{ fontSize:12, fontWeight:600, color:DARK }}>{item.label}</div>
+              <div style={{ fontSize:10, color:'#94a3b8', marginTop:1 }}>{item.val}</div>
             </div>
-            <FiChevronRight size={14} color="#cbd5e1" />
+            <FiChevronRight size={13} color="#cbd5e1" />
           </button>
         ))}
       </div>
@@ -392,30 +826,35 @@ function DriverProfileTab() {
   )
 }
 
-/* ─── APP CONDUCTEUR ─── */
+/* ── APP PRINCIPALE ── */
 export default function DriverAppEnhanced() {
-  const [tab, setTab]       = useState('home')
-  const [online, setOnline] = useState(false)
+  const [tab, setTab]             = useState('home')
+  const [online, setOnline]       = useState(false)
   const [driverPos, setDriverPos] = useState(DAKAR)
   const [netOnline, setNetOnline] = useState(isOnline())
-  const [drivingStats, setDrivingStats] = useState(null)
-  const [fatigueAlert, setFatigueAlert] = useState(null)
+  const [drivingStats, setDrivingStats]     = useState(null)
+  const [fatigueAlert, setFatigueAlert]     = useState(null)
   const [showFatigueModal, setShowFatigueModal] = useState(false)
+  const [walletBalance, setWalletBalance]   = useState(10500)
 
+  // GPS haute précision
   useEffect(() => {
-    // GPS conducteur
     if (!navigator.geolocation) return
     const wid = navigator.geolocation.watchPosition(
-      p => { const pos = [p.coords.latitude, p.coords.longitude]; setDriverPos(pos); if (online) updateDriverLocation('driver-demo', pos[0], pos[1], 'online') },
+      p => {
+        const pos = [p.coords.latitude, p.coords.longitude]
+        setDriverPos(pos)
+        if (online) updateDriverLocation('driver-demo', pos[0], pos[1], 'online')
+      },
       () => {},
-      { enableHighAccuracy:true, timeout:10000, maximumAge:3000 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 3000 }
     )
     return () => navigator.geolocation.clearWatch(wid)
   }, [online])
 
   useEffect(() => onNetworkChange(setNetOnline), [])
 
-  // Surveillance fatigue — vérification toutes les 60 secondes
+  // Surveillance fatigue
   useEffect(() => {
     if (!online) return
     const iv = setInterval(() => {
@@ -435,41 +874,38 @@ export default function DriverAppEnhanced() {
     setOnline(prev => {
       const next = !prev
       updateDriverLocation('driver-demo', driverPos[0], driverPos[1], next ? 'online' : 'offline')
-      if (next) {
-        startDrivingSession()
-      } else {
-        endSession()
-        setDrivingStats(null)
-        setFatigueAlert(null)
-      }
+      if (next) startDrivingSession()
+      else { endSession(); setDrivingStats(null); setFatigueAlert(null) }
       return next
     })
   }, [driverPos])
 
   const navItems = [
-    { id:'home',     icon:<FiHome size={22}/>,       label:'Accueil' },
-    { id:'earnings', icon:<FiDollarSign size={22}/>,  label:'Gains' },
-    { id:'profile',  icon:<FiUser size={22}/>,        label:'Profil' },
+    { id:'home',     icon:<FiHome size={21}/>,        label:'Accueil' },
+    { id:'earnings', icon:<FiDollarSign size={21}/>,   label:'Gains' },
+    { id:'profile',  icon:<FiUser size={21}/>,         label:'Profil' },
   ]
 
   return (
     <div style={{ maxWidth:480, margin:'0 auto', height:'100dvh', background:BG, display:'flex', flexDirection:'column', overflow:'hidden' }}>
-      {!netOnline && <div style={{ background:'#fee2e2', padding:'5px 16px', fontSize:11, fontWeight:600, color:RED, textAlign:'center', flexShrink:0 }}>⚠ Hors ligne</div>}
+      {!netOnline && <div style={{ background:'#fee2e2', padding:'5px 16px', fontSize:11, fontWeight:600, color:RED, textAlign:'center', flexShrink:0, display:'flex', alignItems:'center', justifyContent:'center', gap:6 }}><FiWifiOff size={12}/>Hors ligne</div>}
+
       <div style={{ flex:1, overflow:'hidden', position:'relative' }}>
-        {tab === 'home'     && <HomeDriverTab driverPos={driverPos} online={online} onToggleOnline={toggleOnline} />}
+        {tab === 'home'     && <HomeDriverTab driverPos={driverPos} online={online} onToggleOnline={toggleOnline} walletBalance={walletBalance} />}
         {tab === 'earnings' && <EarningsTab />}
         {tab === 'profile'  && <DriverProfileTab />}
       </div>
-      {/* Barre fatigue quand en ligne */}
+
+      {/* Barre fatigue */}
       {online && drivingStats && (
-        <div onClick={() => setShowFatigueModal(true)} style={{ background: getFatigueLevel().color + '15', borderTop:`2px solid ${getFatigueLevel().color}`, padding:'5px 16px', display:'flex', alignItems:'center', gap:8, cursor:'pointer', flexShrink:0 }}>
+        <div onClick={() => setShowFatigueModal(true)} style={{ background:getFatigueLevel().color+'18', borderTop:`2px solid ${getFatigueLevel().color}`, padding:'5px 16px', display:'flex', alignItems:'center', gap:8, cursor:'pointer', flexShrink:0 }}>
           <div style={{ flex:1 }}>
-            <div style={{ height:4, background:'rgba(0,0,0,.1)', borderRadius:2, overflow:'hidden' }}>
-              <div style={{ height:'100%', width:`${Math.min(getFatigueLevel().pct, 100)}%`, background:getFatigueLevel().color, borderRadius:2, transition:'width .3s' }} />
+            <div style={{ height:4, background:'rgba(0,0,0,.08)', borderRadius:2, overflow:'hidden' }}>
+              <div style={{ height:'100%', width:`${Math.min(getFatigueLevel().pct,100)}%`, background:getFatigueLevel().color, borderRadius:2, transition:'width .3s' }} />
             </div>
           </div>
           <span style={{ fontSize:10, fontWeight:700, color:getFatigueLevel().color, whiteSpace:'nowrap' }}>
-            {getFatigueLevel().level === 'critical' ? '🛑' : getFatigueLevel().level === 'danger' ? '⚠️' : '⏱'} {drivingStats.display} en ligne
+            {getFatigueLevel().level === 'critical' ? '🛑' : getFatigueLevel().level === 'danger' ? '⚠️' : '⏱'} {drivingStats.display}
           </span>
         </div>
       )}
@@ -483,39 +919,32 @@ export default function DriverAppEnhanced() {
         ))}
       </nav>
 
-      {/* Modal alerte fatigue */}
+      {/* Modal fatigue */}
       {showFatigueModal && (
         <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.75)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:3000, padding:20 }}>
-          <div style={{ background:'#fff', borderRadius:24, padding:28, width:'100%', maxWidth:320, textAlign:'center' }}>
-            <div style={{ fontSize:48, marginBottom:12 }}>{fatigueAlert?.icon || '⚠️'}</div>
-            <h3 style={{ fontSize:18, fontWeight:800, color: fatigueAlert?.color || '#f59e0b', margin:'0 0 8px' }}>
-              Alerte Fatigue
-            </h3>
-            <p style={{ fontSize:13, color:'#64748b', lineHeight:1.6, marginBottom:16 }}>
-              {fatigueAlert?.message || `Vous êtes en ligne depuis ${drivingStats?.display || '...'}. Surveillez votre état de fatigue.`}
+          <div style={{ background:'#fff', borderRadius:24, padding:26, width:'100%', maxWidth:320, textAlign:'center' }}>
+            <div style={{ fontSize:46, marginBottom:10 }}>{fatigueAlert?.icon || '⚠️'}</div>
+            <h3 style={{ fontSize:17, fontWeight:800, color:fatigueAlert?.color||ORANGE, margin:'0 0 8px' }}>Alerte Fatigue</h3>
+            <p style={{ fontSize:13, color:'#64748b', lineHeight:1.6, marginBottom:14 }}>
+              {fatigueAlert?.message || `En ligne depuis ${drivingStats?.display||'...'}`}
             </p>
             {drivingStats && (
-              <div style={{ background:'#f8fafc', borderRadius:12, padding:12, marginBottom:16 }}>
-                <div style={{ fontSize:24, fontWeight:800, color: fatigueAlert?.color || '#f59e0b' }}>{drivingStats.display}</div>
-                <div style={{ fontSize:11, color:'#94a3b8' }}>Temps de conduite actif</div>
-                {getRestRecommendation(getDrivingStats()?.hours || 0) && (
-                  <div style={{ marginTop:8, fontSize:12, fontWeight:600, color:'#ef4444' }}>
-                    🛌 {getRestRecommendation(getDrivingStats()?.hours || 0)?.message}
+              <div style={{ background:BG, borderRadius:12, padding:12, marginBottom:14 }}>
+                <div style={{ fontSize:22, fontWeight:800, color:fatigueAlert?.color||ORANGE }}>{drivingStats.display}</div>
+                {getRestRecommendation(drivingStats.hours||0) && (
+                  <div style={{ fontSize:12, fontWeight:600, color:RED, marginTop:6 }}>
+                    🛌 {getRestRecommendation(drivingStats.hours||0)?.message}
                   </div>
                 )}
               </div>
             )}
             <div style={{ display:'flex', gap:8 }}>
-              <button
-                onClick={() => { pauseSession(); toggleOnline(); setShowFatigueModal(false) }}
-                style={{ flex:1, padding:'12px', borderRadius:12, background:'#ef4444', border:'none', color:'#fff', fontWeight:700, fontSize:13, cursor:'pointer' }}
-              >
-                🛑 Prendre une pause
+              <button onClick={() => { pauseSession(); toggleOnline(); setShowFatigueModal(false) }}
+                style={{ flex:1, padding:'12px', borderRadius:12, background:RED, border:'none', color:'#fff', fontWeight:700, fontSize:13, cursor:'pointer' }}>
+                🛑 Pause
               </button>
-              <button
-                onClick={() => setShowFatigueModal(false)}
-                style={{ flex:1, padding:'12px', borderRadius:12, background:'#f1f5f9', border:'none', fontWeight:600, fontSize:13, cursor:'pointer', color:'#64748b' }}
-              >
+              <button onClick={() => setShowFatigueModal(false)}
+                style={{ flex:1, padding:'12px', borderRadius:12, background:'#f1f5f9', border:'none', fontWeight:600, fontSize:13, cursor:'pointer', color:'#64748b' }}>
                 Continuer
               </button>
             </div>
