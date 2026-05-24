@@ -559,6 +559,14 @@ function HomeTab({ onBookRide }) {
   }, [])
   const [surgeInfo, setSurgeInfo] = useState(null)
   const [showGpsHelp, setShowGpsHelp] = useState(false)
+
+  // Ouvrir automatiquement la modale si GPS système était éteint au lancement
+  useEffect(() => {
+    if (window._livigo_show_gps_help) {
+      window._livigo_show_gps_help = false
+      setTimeout(() => setShowGpsHelp(true), 600)
+    }
+  }, [])
   const [surgeTimer, setSurgeTimer] = useState(60)
   const [showPostRide, setShowPostRide] = useState(false)
   const [completedRide, setCompletedRide] = useState(null)
@@ -1011,18 +1019,35 @@ function HomeTab({ onBookRide }) {
               <h3 style={{ fontSize:18, fontWeight:800, color:DARK, margin:'0 0 6px' }}>Activer la localisation</h3>
               <p style={{ fontSize:13, color:'#64748b', lineHeight:1.6 }}>Le GPS de votre téléphone est désactivé ou non autorisé pour LiviGo.</p>
             </div>
-            <div style={{ background:'#fff7ed', borderRadius:14, padding:'14px 16px', marginBottom:16 }}>
-              <div style={{ fontSize:12, fontWeight:700, color:'#92400e', marginBottom:8 }}>📱 Sur votre téléphone Android :</div>
+            {/* Étape 1 — GPS système */}
+            <div style={{ background:'#fff7ed', borderRadius:14, padding:'14px 16px', marginBottom:10 }}>
+              <div style={{ fontSize:12, fontWeight:700, color:'#92400e', marginBottom:8 }}>⚡ Étape 1 — Activer le GPS système</div>
               {[
-                { n:'1', t:'Glissez vers le bas → appuyez sur l\'icone 📍 Localisation' },
-                { n:'2', t:'OU: Paramètres → Localisation → Activer' },
-                { n:'3', t:'Puis: Paramètres → Applications → LiviGo → Autorisations → Localisation → Autoriser' },
+                { n:'A', t:"Glissez vers le bas depuis le haut de l'écran" },
+                { n:'B', t:"Appuyez sur l'icône 📍 Localisation pour l'allumer (bleue)" },
+                { n:'C', t:"OU : Paramètres → Localisation → activer le bouton" },
               ].map((s,i) => (
                 <div key={i} style={{ display:'flex', gap:10, marginBottom: i<2?8:0, alignItems:'flex-start' }}>
                   <div style={{ width:22, height:22, borderRadius:'50%', background:'#f59e0b', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
                     <span style={{ fontSize:11, fontWeight:800, color:'#fff' }}>{s.n}</span>
                   </div>
                   <span style={{ fontSize:12, color:'#92400e', lineHeight:1.5 }}>{s.t}</span>
+                </div>
+              ))}
+            </div>
+            {/* Étape 2 — Permission app */}
+            <div style={{ background:'#eff6ff', borderRadius:14, padding:'14px 16px', marginBottom:16 }}>
+              <div style={{ fontSize:12, fontWeight:700, color:'#1e40af', marginBottom:8 }}>🔐 Étape 2 — Autoriser LiviGo (une seule fois)</div>
+              {[
+                { n:'1', t:'Paramètres → Gestion des applis → LiviGo' },
+                { n:'2', t:'Autorisations → Localisation' },
+                { n:'3', t:'Choisir "Autoriser en permanence" ou "Pendant utilisation"' },
+              ].map((s,i) => (
+                <div key={i} style={{ display:'flex', gap:10, marginBottom: i<2?8:0, alignItems:'flex-start' }}>
+                  <div style={{ width:22, height:22, borderRadius:'50%', background:'#3b82f6', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
+                    <span style={{ fontSize:11, fontWeight:800, color:'#fff' }}>{s.n}</span>
+                  </div>
+                  <span style={{ fontSize:12, color:'#1e40af', lineHeight:1.5 }}>{s.t}</span>
                 </div>
               ))}
             </div>
@@ -1314,14 +1339,16 @@ export default function UserAppComplete() {
       },
       (err) => {
         clearTimeout(timer)
-        // Permission refusée ou timeout
-        // On reste sur le splash et on propose l'écran GPS explicatif
         setGpsLoading(false)
         if (err.code === 1) {
-          // Refusé → montrer écran d'explication GPS
+          // Permission refusée → écran d'explication
           setGpsStep('gps_explain')
+        } else if (err.code === 2) {
+          // GPS système éteint → entrer dans l'app avec flag pour ouvrir la modale GPS
+          window._livigo_show_gps_help = true
+          setGpsStep('app')
         } else {
-          // Timeout/erreur → entrer dans l'app sans GPS
+          // Timeout → entrer dans l'app sans GPS
           setGpsStep('app')
         }
       },
