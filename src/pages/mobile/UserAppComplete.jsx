@@ -1188,156 +1188,211 @@ function ProfileTab() {
 
 /* ── APP PRINCIPALE ── */
 export default function UserAppComplete() {
-  const [tab, setTab]           = useState('home')
-  // 'asking' → demande GPS immédiate, 'splash' → splash screen, 'gps_request' → écran GPS manuel, 'app' → app
-  const [gpsStep, setGpsStep]   = useState('asking')
-  const [online, setOnline]     = useState(isOnline())
+  const [tab, setTab]         = useState('home')
+  // 'splash' → belle page de garde, 'locating' → recherche GPS en cours, 'app' → app
+  const [gpsStep, setGpsStep] = useState('splash')
+  const [gpsLoading, setGpsLoading] = useState(false)
+  const [online, setOnline]   = useState(isOnline())
 
   useEffect(() => onNetworkChange(setOnline), [])
 
-  // ── Demande GPS IMMÉDIATE au premier lancement ──────────────────
-  useEffect(() => {
-    if (gpsStep !== 'asking') return
+  // ── Déclenchement GPS uniquement sur tap utilisateur ──────────
+  const handleCommencer = () => {
+    if (!navigator.geolocation) { setGpsStep('app'); return }
 
-    if (!navigator.geolocation) {
-      // GPS non supporté → aller direct au splash
-      setGpsStep('splash')
-      return
-    }
+    setGpsLoading(true)
+    setGpsStep('locating')
 
-    // Demander la permission GPS dès l'ouverture (sans que l'utilisateur
-    // ait à cliquer — Android affiche la popup native immédiatement)
-    const safetyTimer = setTimeout(() => {
-      // Si pas de réponse après 10s → aller au splash quand même
-      setGpsStep('splash')
-    }, 10000)
+    // Android déclenche la VRAIE popup native seulement si appelé
+    // depuis un handler de clic — jamais depuis useEffect au rendu
+    const timer = setTimeout(() => {
+      // 15s max — entrer dans l'app même sans GPS
+      window._livigo_gps = null
+      setGpsStep('app')
+    }, 15000)
 
+    // Essai 1 : getCurrentPosition haute précision
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        clearTimeout(safetyTimer)
-        // Sauvegarder la position fraîche pour HomeTab
+        clearTimeout(timer)
         window._livigo_gps = { lat: pos.coords.latitude, lng: pos.coords.longitude }
-        // GPS accordé → aller directement à l'app (skip splash)
+        setGpsLoading(false)
         setGpsStep('app')
       },
-      (err) => {
-        clearTimeout(safetyTimer)
-        // Dans tous les cas, aller au splash pour permettre à l'utilisateur de continuer
-        setGpsStep('splash')
+      () => {
+        // Essai 2 : watchPosition (certains Android Android préfèrent ça)
+        const wid = navigator.geolocation.watchPosition(
+          (pos) => {
+            clearTimeout(timer)
+            navigator.geolocation.clearWatch(wid)
+            window._livigo_gps = { lat: pos.coords.latitude, lng: pos.coords.longitude }
+            setGpsLoading(false)
+            setGpsStep('app')
+          },
+          () => {
+            clearTimeout(timer)
+            setGpsLoading(false)
+            setGpsStep('app')
+          },
+          { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
+        )
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    )
-  }, [gpsStep])
-
-  const requestGPS = () => { setGpsStep('gps_request') }
-
-  // ── Écran de chargement pendant la demande GPS ──────────────────
-  if (gpsStep === 'asking') {
-    return (
-      <div style={{ minHeight:'100vh', background:'linear-gradient(160deg,#22c55e 0%,#16a34a 60%,#166534 100%)', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', color:'#fff', textAlign:'center', padding:32 }}>
-        <div style={{ width:90, height:90, borderRadius:'50%', background:'rgba(255,255,255,.15)', display:'flex', alignItems:'center', justifyContent:'center', marginBottom:24, border:'3px solid rgba(255,255,255,.4)' }}>
-          <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="10" r="3"/>
-            <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/>
-          </svg>
-        </div>
-        <h2 style={{ fontSize:22, fontWeight:900, margin:'0 0 10px' }}>LiviGo</h2>
-        <p style={{ fontSize:14, opacity:.9, lineHeight:1.7, maxWidth:260, margin:'0 auto 8px' }}>
-          Autorisation de localisation requise
-        </p>
-        <p style={{ fontSize:12, opacity:.7, lineHeight:1.6, maxWidth:260, margin:'0 auto' }}>
-          Veuillez accepter la demande d'accès à votre position qui vient d'apparaître
-        </p>
-        <div style={{ marginTop:24, display:'flex', alignItems:'center', gap:10 }}>
-          <div style={{ width:8, height:8, borderRadius:'50%', background:'#fff', animation:'gps-pulse 1.2s ease-in-out infinite' }} />
-          <div style={{ width:8, height:8, borderRadius:'50%', background:'rgba(255,255,255,.6)', animation:'gps-pulse 1.2s ease-in-out infinite .3s' }} />
-          <div style={{ width:8, height:8, borderRadius:'50%', background:'rgba(255,255,255,.3)', animation:'gps-pulse 1.2s ease-in-out infinite .6s' }} />
-        </div>
-        <style>{`@keyframes gps-pulse { 0%,100%{transform:scale(1);opacity:1} 50%{transform:scale(1.4);opacity:.5} }`}</style>
-        <button
-          onClick={() => setGpsStep('splash')}
-          style={{ marginTop:32, padding:'10px 28px', borderRadius:24, background:'transparent', border:'1.5px solid rgba(255,255,255,.4)', color:'rgba(255,255,255,.8)', fontSize:13, cursor:'pointer' }}
-        >
-          Continuer sans GPS
-        </button>
-      </div>
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
     )
   }
 
+  // ── BELLE PAGE DE GARDE ─────────────────────────────────────────
   if (gpsStep === 'splash') {
     return (
-      <div style={{ minHeight:'100vh', background:'linear-gradient(160deg,#22c55e 0%,#16a34a 60%,#166534 100%)', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', padding:32, color:'#fff', textAlign:'center' }}>
-        <div style={{ width:110, height:110, borderRadius:28, background:'rgba(255,255,255,.2)', display:'flex', alignItems:'center', justifyContent:'center', marginBottom:24 }}>
-          <MdOutlineLocalTaxi size={58} />
+      <div style={{
+        minHeight:'100vh', minWidth:'100vw',
+        background:'linear-gradient(175deg,#0f2027 0%,#1a3a2a 40%,#16a34a 100%)',
+        display:'flex', flexDirection:'column',
+        position:'relative', overflow:'hidden'
+      }}>
+        <style>{`
+          @keyframes float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-12px)} }
+          @keyframes pulse-ring { 0%{transform:scale(.9);opacity:.8} 100%{transform:scale(1.4);opacity:0} }
+          @keyframes fade-up { from{opacity:0;transform:translateY(24px)} to{opacity:1;transform:translateY(0)} }
+          @keyframes spin-slow { from{transform:rotate(0deg)} to{transform:rotate(360deg)} }
+        `}</style>
+
+        {/* Cercles décoratifs fond */}
+        <div style={{ position:'absolute', top:-80, right:-80, width:300, height:300, borderRadius:'50%', background:'rgba(34,197,94,.12)', pointerEvents:'none' }} />
+        <div style={{ position:'absolute', bottom:-60, left:-60, width:240, height:240, borderRadius:'50%', background:'rgba(34,197,94,.08)', pointerEvents:'none' }} />
+        <div style={{ position:'absolute', top:'35%', left:-40, width:120, height:120, borderRadius:'50%', background:'rgba(255,255,255,.04)', pointerEvents:'none' }} />
+
+        {/* Header */}
+        <div style={{ padding:'52px 28px 0', display:'flex', justifyContent:'space-between', alignItems:'center' }}>
+          <div style={{ display:'flex', alignItems:'center', gap:10 }}>
+            <div style={{ width:36, height:36, borderRadius:10, background:'#22c55e', display:'flex', alignItems:'center', justifyContent:'center' }}>
+              <MdOutlineLocalTaxi size={22} color='#fff' />
+            </div>
+            <span style={{ color:'#fff', fontWeight:900, fontSize:22, letterSpacing:-.5 }}>LiviGo</span>
+          </div>
+          <div style={{ display:'flex', gap:6 }}>
+            {LANGUAGES.map(l => (
+              <button key={l.code} onClick={() => setLanguage(l.code)}
+                style={{ padding:'4px 10px', borderRadius:16, border:'1px solid rgba(255,255,255,.25)',
+                  background:'rgba(255,255,255,.08)', color:'rgba(255,255,255,.85)', fontSize:11, cursor:'pointer' }}>
+                {l.flag}
+              </button>
+            ))}
+          </div>
         </div>
-        <h1 style={{ fontSize:40, margin:0, fontWeight:900, letterSpacing:-1 }}>LiviGo</h1>
-        <p style={{ fontSize:15, opacity:.85, marginTop:8, lineHeight:1.6 }}>Taxi · Moto · Livraison · Covoiturage<br/>partout au Sénégal 🇸🇳</p>
-        <div style={{ display:'flex', gap:8, marginTop:14, flexWrap:'wrap', justifyContent:'center' }}>
-          {['🚕 Taxi','🏍️ Moto','📦 LiviBag','👥 LiviShare'].map((s,i) => <div key={i} style={{ padding:'6px 14px', background:'rgba(255,255,255,.2)', borderRadius:20, fontSize:12, fontWeight:600 }}>{s}</div>)}
+
+        {/* Illustration centrale */}
+        <div style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', padding:'0 28px', animation:'fade-up .7s ease both' }}>
+
+          {/* Icône taxi animée */}
+          <div style={{ position:'relative', marginBottom:32 }}>
+            <div style={{ position:'absolute', inset:-20, borderRadius:'50%', border:'2px solid rgba(34,197,94,.3)', animation:'pulse-ring 2s ease-out infinite' }} />
+            <div style={{ position:'absolute', inset:-10, borderRadius:'50%', border:'2px solid rgba(34,197,94,.2)', animation:'pulse-ring 2s ease-out infinite .5s' }} />
+            <div style={{ width:100, height:100, borderRadius:'50%', background:'linear-gradient(135deg,#22c55e,#16a34a)',
+              display:'flex', alignItems:'center', justifyContent:'center',
+              boxShadow:'0 12px 40px rgba(34,197,94,.4)', animation:'float 3s ease-in-out infinite' }}>
+              <MdOutlineLocalTaxi size={52} color='#fff' />
+            </div>
+          </div>
+
+          <h1 style={{ fontSize:36, fontWeight:900, color:'#fff', margin:'0 0 8px', textAlign:'center', letterSpacing:-1 }}>
+            Votre taxi,<br/>en 2 minutes ⚡
+          </h1>
+          <p style={{ fontSize:14, color:'rgba(255,255,255,.7)', textAlign:'center', lineHeight:1.7, margin:'0 0 32px', maxWidth:280 }}>
+            Taxi · Moto · Livraison · Covoiturage<br/>partout au Sénégal 🇸🇳
+          </p>
+
+          {/* Services pills */}
+          <div style={{ display:'flex', gap:8, flexWrap:'wrap', justifyContent:'center', marginBottom:16 }}>
+            {[
+              { icon:'🚕', label:'Taxi', color:'#fbbf24' },
+              { icon:'🏍️', label:'Moto', color:'#f97316' },
+              { icon:'📦', label:'LiviBag', color:'#3b82f6' },
+              { icon:'👥', label:'LiviShare', color:'#a855f7' },
+              { icon:'💊', label:'LiviPharma', color:'#ef4444' },
+            ].map((s,i) => (
+              <div key={i} style={{ display:'flex', alignItems:'center', gap:5, padding:'6px 12px',
+                background:'rgba(255,255,255,.1)', borderRadius:20, border:'1px solid rgba(255,255,255,.15)' }}>
+                <span style={{ fontSize:14 }}>{s.icon}</span>
+                <span style={{ fontSize:12, fontWeight:600, color:'rgba(255,255,255,.9)' }}>{s.label}</span>
+              </div>
+            ))}
+          </div>
+
+          {/* Stats */}
+          <div style={{ display:'flex', gap:20, marginBottom:40 }}>
+            {[['500+','Conducteurs'],['98%','Satisfaction'],['2 min','Délai moyen']].map(([v,l],i) => (
+              <div key={i} style={{ textAlign:'center' }}>
+                <div style={{ fontSize:18, fontWeight:900, color:'#22c55e' }}>{v}</div>
+                <div style={{ fontSize:11, color:'rgba(255,255,255,.5)' }}>{l}</div>
+              </div>
+            ))}
+          </div>
         </div>
-        {!online && <div style={{ marginTop:12, padding:'6px 16px', background:'rgba(255,255,255,.15)', borderRadius:20, fontSize:12, display:'flex', alignItems:'center', gap:6 }}><FiWifiOff size={13} /> Mode hors-ligne disponible</div>}
-        <div style={{ display:'flex', gap:8, marginTop:16, justifyContent:'center' }}>
-          {LANGUAGES.map(l => <button key={l.code} onClick={() => setLanguage(l.code)} style={{ padding:'5px 12px', borderRadius:20, border:'1px solid rgba(255,255,255,.4)', background:'transparent', color:'#fff', fontSize:12, cursor:'pointer' }}>{l.flag} {l.label}</button>)}
+
+        {/* Bouton bas */}
+        <div style={{ padding:'0 28px 48px' }}>
+          {!online && (
+            <div style={{ display:'flex', alignItems:'center', gap:8, justifyContent:'center', marginBottom:12,
+              padding:'8px 16px', background:'rgba(255,255,255,.08)', borderRadius:20 }}>
+              <FiWifiOff size={13} color='rgba(255,255,255,.6)' />
+              <span style={{ fontSize:12, color:'rgba(255,255,255,.6)' }}>Mode hors-ligne disponible</span>
+            </div>
+          )}
+          <button
+            onClick={handleCommencer}
+            style={{ width:'100%', padding:'18px 0', borderRadius:28, background:'linear-gradient(90deg,#22c55e,#16a34a)',
+              border:'none', fontSize:17, fontWeight:900, color:'#fff', cursor:'pointer', letterSpacing:.3,
+              boxShadow:'0 8px 32px rgba(34,197,94,.45)', display:'flex', alignItems:'center', justifyContent:'center', gap:10 }}>
+            <span>Commencer</span>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>
+            </svg>
+          </button>
+          <p style={{ textAlign:'center', fontSize:11, color:'rgba(255,255,255,.35)', marginTop:12, lineHeight:1.5 }}>
+            En continuant, vous acceptez nos CGU · LiviGo SN © 2026
+          </p>
         </div>
-        <button onClick={requestGPS} style={{ marginTop:36, padding:'17px 56px', borderRadius:32, background:'#fff', color:'#16a34a', border:'none', fontSize:17, fontWeight:800, cursor:'pointer', boxShadow:'0 8px 24px rgba(0,0,0,.2)' }}>
-          Commencer
-        </button>
       </div>
     )
   }
 
-  if (gpsStep === 'gps_request') {
-    const doRequestGPS = () => {
-      if (!navigator.geolocation) { setGpsStep('app'); return }
-      const safetyTimer = setTimeout(() => setGpsStep('app'), 15000)
-      // Haute précision, jamais de cache
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          clearTimeout(safetyTimer)
-          window._livigo_gps = { lat: pos.coords.latitude, lng: pos.coords.longitude }
-          setGpsStep('app')
-        },
-        () => {
-          // Fallback watchPosition
-          const wid = navigator.geolocation.watchPosition(
-            (pos) => {
-              clearTimeout(safetyTimer)
-              navigator.geolocation.clearWatch(wid)
-              window._livigo_gps = { lat: pos.coords.latitude, lng: pos.coords.longitude }
-              setGpsStep('app')
-            },
-            () => { clearTimeout(safetyTimer); setGpsStep('app') },
-            { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
-          )
-        },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-      )
-    }
+  // ── ÉCRAN LOCALISATION EN COURS ────────────────────────────────
+  if (gpsStep === 'locating') {
     return (
-      <div style={{ minHeight:'100vh', background:'linear-gradient(160deg,#22c55e 0%,#16a34a 60%,#166534 100%)', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', padding:32, color:'#fff', textAlign:'center' }}>
-        <div style={{ width:120, height:120, borderRadius:'50%', background:'rgba(255,255,255,.15)', display:'flex', alignItems:'center', justifyContent:'center', marginBottom:28, border:'3px solid rgba(255,255,255,.4)' }}>
-          <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="10" r="3"/><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/>
-          </svg>
+      <div style={{ minHeight:'100vh', background:'linear-gradient(175deg,#0f2027 0%,#1a3a2a 40%,#16a34a 100%)',
+        display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center',
+        color:'#fff', textAlign:'center', padding:32 }}>
+        <style>{`@keyframes spin { from{transform:rotate(0)} to{transform:rotate(360deg)} }`}</style>
+
+        {/* Anneau tournant */}
+        <div style={{ position:'relative', width:120, height:120, marginBottom:32 }}>
+          <div style={{ position:'absolute', inset:0, borderRadius:'50%',
+            border:'3px solid rgba(255,255,255,.1)' }} />
+          <div style={{ position:'absolute', inset:0, borderRadius:'50%',
+            border:'3px solid transparent', borderTopColor:'#22c55e',
+            animation:'spin 1s linear infinite' }} />
+          <div style={{ position:'absolute', inset:16, borderRadius:'50%',
+            background:'rgba(34,197,94,.15)', display:'flex', alignItems:'center', justifyContent:'center' }}>
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="10" r="3"/>
+              <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/>
+            </svg>
+          </div>
         </div>
-        <h2 style={{ fontSize:24, margin:'0 0 12px', fontWeight:900 }}>Activer la localisation</h2>
-        <p style={{ fontSize:14, opacity:.9, lineHeight:1.7, maxWidth:280, margin:'0 auto 28px' }}>
-          LiviGo utilise votre position pour trouver les conducteurs proches et calculer votre itinéraire.
+
+        <h2 style={{ fontSize:22, fontWeight:900, margin:'0 0 10px' }}>Localisation en cours…</h2>
+        <p style={{ fontSize:14, opacity:.75, lineHeight:1.7, maxWidth:260, margin:'0 auto 12px' }}>
+          Veuillez accepter la demande de localisation si elle apparaît
         </p>
-        <div style={{ background:'rgba(255,255,255,.12)', borderRadius:16, padding:'16px 20px', marginBottom:28, width:'100%', maxWidth:320, textAlign:'left' }}>
-          {[{txt:'Afficher votre position sur la carte',ic:'\u{1F4CD}'},{txt:'Trouver les conducteurs proches',ic:'\u{1F695}'},{txt:'Calculer votre itinéraire',ic:'\u{1F30D}'},{txt:'Position non partagée sans course',ic:'\u{1F512}'}].map((item,i) => (
-            <div key={i} style={{ display:'flex', alignItems:'center', gap:12, marginBottom:i<3?12:0 }}>
-              <span style={{ fontSize:22, lineHeight:1 }}>{item.ic}</span>
-              <span style={{ fontSize:13, opacity:.95 }}>{item.txt}</span>
-            </div>
-          ))}
-        </div>
-        <button onClick={doRequestGPS} style={{ width:'100%', maxWidth:320, padding:'17px 0', borderRadius:32, background:'#fff', color:'#16a34a', border:'none', fontSize:16, fontWeight:800, cursor:'pointer', boxShadow:'0 8px 28px rgba(0,0,0,.25)', marginBottom:12, display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
-          Autoriser la localisation
-        </button>
-        <button onClick={() => setGpsStep('app')} style={{ background:'transparent', border:'1.5px solid rgba(255,255,255,.5)', borderRadius:32, padding:'12px 32px', color:'#fff', fontSize:14, cursor:'pointer', opacity:.85 }}>
-          Continuer sans GPS
+        <p style={{ fontSize:12, opacity:.5, maxWidth:240, margin:'0 auto 32px', lineHeight:1.6 }}>
+          Activez le GPS dans vos paramètres si la demande n'apparaît pas
+        </p>
+
+        <button onClick={() => setGpsStep('app')}
+          style={{ padding:'11px 28px', borderRadius:24, background:'transparent',
+            border:'1.5px solid rgba(255,255,255,.3)', color:'rgba(255,255,255,.7)', fontSize:13, cursor:'pointer' }}>
+          Ignorer et continuer
         </button>
       </div>
     )
