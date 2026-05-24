@@ -516,6 +516,18 @@ function DestinationSearch({ onSelect }) {
   )
 }
 
+/* ── MAP CLICK HANDLER ── */
+function MapClickHandler({ onMapClick }) {
+  const map = useMap()
+  useEffect(() => {
+    if (!onMapClick) return
+    const handler = (e) => onMapClick(e.latlng.lat, e.latlng.lng)
+    map.on('click', handler)
+    return () => map.off('click', handler)
+  }, [map, onMapClick])
+  return null
+}
+
 /* ── ONGLET ACCUEIL ── */
 function HomeTab({ onBookRide }) {
   const [userPos, setUserPos]       = useState(DAKAR)
@@ -539,6 +551,9 @@ function HomeTab({ onBookRide }) {
   const [showPostRide, setShowPostRide] = useState(false)
   const [completedRide, setCompletedRide] = useState(null)
   const [favoriteDrivers, setFavoriteDrivers] = useState([])
+  const [mapFullscreen, setMapFullscreen] = useState(false)
+  const [selectingOn, setSelectingOn] = useState(null)  // 'pickup' | 'dest' | null
+  const [selectPos, setSelectPos] = useState(null)
 
   // Calcul prix dynamique LiviBrain au chargement
   useEffect(() => {
@@ -575,67 +590,69 @@ function HomeTab({ onBookRide }) {
   useEffect(() => {
     let mounted = true
     let watchId = null
+    let highAccWatchId = null
 
-    const applyPos = async (lat, lng) => {
+    const applyPos = async (lat, lng, accurate = false) => {
       if (!mounted) return
       const arr = [lat, lng]
       setUserPos(arr)
       setPickupPos(arr)
-      setGpsOk(true)
+      if (accurate) setGpsOk(true)
       const label = await reverseGeocode(lat, lng)
-      if (mounted) setPickupLabel('📍 ' + label)
-    }
-
-    const startWatch = () => {
-      if (!navigator.geolocation || watchId !== null) return
-      watchId = navigator.geolocation.watchPosition(
-        (p) => applyPos(p.coords.latitude, p.coords.longitude),
-        () => {},
-        { enableHighAccuracy: false, maximumAge: 8000, timeout: 15000 }
-      )
-    }
-
-    if (!navigator.geolocation) {
-      setPickupPos(DAKAR)
-      setPickupLabel('Sacré-Cœur, Dakar')
-      return () => { mounted = false }
-    }
-
-    // Si position déjà capturée au lancement → l'appliquer ET démarrer watchPosition
-    if (window._livigo_gps) {
-      applyPos(window._livigo_gps.lat, window._livigo_gps.lng)
-      startWatch()  // continuer à suivre la position en temps réel
-      const unsub2 = onNetworkChange(setOnline)
-      return () => {
-        mounted = false
-        if (watchId !== null) navigator.geolocation.clearWatch(watchId)
-        unsub2?.()
+      if (mounted) {
+        setPickupLabel('📍 ' + label)
+        if (!accurate) {
+          // Position approx — continuer à chercher la précise
+          setGpsOk(false)
+        }
       }
     }
 
-    // Sinon: tenter getCurrentPosition (timeout court)
-    navigator.geolocation.getCurrentPosition(
+    if (!navigator.geolocation) {
+      setPickupPos(DAKAR); setPickupLabel('Sacré-Cœur, Dakar'); setGpsOk(false)
+      return () => { mounted = false }
+    }
+
+    // ÉTAPE 1: Position rapide (réseau/cache) pour afficher quelque chose immédiatement
+    if (window._livigo_gps) {
+      applyPos(window._livigo_gps.lat, window._livigo_gps.lng, false)
+    }
+
+    // ÉTAPE 2: watchPosition haute précision — obtient la VRAIE position GPS
+    highAccWatchId = navigator.geolocation.watchPosition(
       (pos) => {
-        applyPos(pos.coords.latitude, pos.coords.longitude)
-        startWatch()
+        if (!mounted) return
+        // accuracy < 100m = position précise
+        const isAccurate = pos.coords.accuracy < 100
+        applyPos(pos.coords.latitude, pos.coords.longitude, isAccurate)
+        window._livigo_gps = { lat: pos.coords.latitude, lng: pos.coords.longitude }
+        if (isAccurate && highAccWatchId !== null) {
+          // Position précise obtenue — passer en mode basse fréquence
+          navigator.geolocation.clearWatch(highAccWatchId)
+          highAccWatchId = null
+          watchId = navigator.geolocation.watchPosition(
+            (p) => { if(p.coords.accuracy < 200) applyPos(p.coords.latitude, p.coords.longitude, true) },
+            () => {},
+            { enableHighAccuracy: false, maximumAge: 10000, timeout: 20000 }
+          )
+        }
       },
-      () => {
-        if (mounted) {
-          // GPS refusé/timeout → position par défaut mais continuer à surveiller
+      (err) => {
+        if (!mounted) return
+        if (!window._livigo_gps) {
           setPickupPos(DAKAR)
           setPickupLabel('Sacré-Cœur, Dakar')
           setGpsOk(false)
-          // Réessayer watchPosition — si l'utilisateur active GPS dans settings, ça marchera
-          startWatch()
         }
       },
-      { enableHighAccuracy: false, timeout: 5000, maximumAge: 30000 }
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
     )
 
     const unsub = onNetworkChange(setOnline)
     return () => {
       mounted = false
       if (watchId !== null) navigator.geolocation.clearWatch(watchId)
+      if (highAccWatchId !== null) navigator.geolocation.clearWatch(highAccWatchId)
       unsub?.()
     }
   }, [])
@@ -671,9 +688,10 @@ function HomeTab({ onBookRide }) {
   return (
     <div style={{ height:'100%', display:'flex', flexDirection:'column', position:'relative' }}>
 
-      {/* Carte plein écran */}
-      <div style={{ flex:1, position:'relative', zIndex:0, minHeight:200 }}>
-        <MapContainer center={userPos} zoom={15} style={{ height:'100%', width:'100%' }} zoomControl={false} attributionControl={false}>
+      {/* Carte — normale ou plein écran */}
+      <div style={{ flex: mapFullscreen ? '1 1 100vh' : 1, position:'relative', zIndex:0, minHeight:200 }}>
+        <MapContainer center={userPos} zoom={15} style={{ height:'100%', width:'100%' }} zoomControl={mapFullscreen} attributionControl={false}
+          >
           <TileLayer
             url={LIQ_KEY && LIQ_KEY !== 'placeholder'
               ? `https://{s}-tiles.locationiq.com/v3/streets/r/{z}/{x}/{y}.png?key=${LIQ_KEY}`
@@ -681,6 +699,16 @@ function HomeTab({ onBookRide }) {
             maxZoom={19}
           />
           <RecenterMap pos={pickupPos || userPos} />
+          {/* Sélection position sur la carte */}
+          <MapClickHandler onMapClick={selectingOn ? async (lat, lng) => {
+            const label = await reverseGeocode(lat, lng)
+            if (selectingOn === 'pickup') {
+              setPickupPos([lat, lng]); setPickupLabel('📍 ' + label)
+            } else {
+              setDestPos([lat, lng]); setDestLabel(label)
+            }
+            setSelectingOn(null)
+          } : null} />
           {pickupPos && <Marker position={pickupPos} icon={mkIcon(ACCENT, null)}><Popup>📍 Départ</Popup></Marker>}
           {destPos   && <Marker position={destPos}   icon={mkIcon(RED, null)}><Popup>🏁 Destination</Popup></Marker>}
           {route     && <Polyline positions={route.coords} color={ACCENT} weight={5} opacity={0.85} />}
@@ -707,13 +735,56 @@ function HomeTab({ onBookRide }) {
           </div>
         </div>
 
-        {/* Bouton recentrer */}
-        <button onClick={() => pickupPos && setUserPos([...pickupPos])} style={{ position:'absolute', right:16, bottom:90, zIndex:900, width:40, height:40, background:'#fff', border:'none', borderRadius:'50%', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', boxShadow:'0 2px 8px rgba(0,0,0,.2)' }}>
-          <FiNavigation size={18} color={ACCENT} />
+        {/* Boutons flottants droite */}
+        {/* Plein écran */}
+        <button onClick={() => setMapFullscreen(f => !f)} style={{ position:'absolute', right:16, bottom: mapFullscreen ? 16 : 195, zIndex:900, width:40, height:40, background:'#fff', border:'none', borderRadius:'50%', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', boxShadow:'0 2px 8px rgba(0,0,0,.25)' }}>
+          {mapFullscreen
+            ? <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#374151" strokeWidth="2"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>
+            : <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#374151" strokeWidth="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+          }
         </button>
 
+        {/* Recentrer GPS */}
+        <button onClick={() => {
+          if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(
+              (p) => { const arr = [p.coords.latitude, p.coords.longitude]; setUserPos(arr); setPickupPos(arr); setGpsOk(true) },
+              () => {},
+              { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
+            )
+          }
+        }} style={{ position:'absolute', right:16, bottom: mapFullscreen ? 66 : 245, zIndex:900, width:40, height:40, background:'#fff', border:'none', borderRadius:'50%', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', boxShadow:'0 2px 8px rgba(0,0,0,.2)' }}>
+          <FiNavigation size={18} color={gpsOk ? ACCENT : ORANGE} />
+        </button>
+
+        {/* Sélectionner départ sur carte */}
+        <button onClick={() => setSelectingOn(selectingOn === 'pickup' ? null : 'pickup')}
+          style={{ position:'absolute', left:16, bottom: mapFullscreen ? 16 : 195, zIndex:900, padding:'6px 12px', background: selectingOn === 'pickup' ? ACCENT : '#fff', border:'none', borderRadius:20, cursor:'pointer', display:'flex', alignItems:'center', gap:6, boxShadow:'0 2px 8px rgba(0,0,0,.2)' }}>
+          <div style={{ width:8, height:8, borderRadius:'50%', background: selectingOn === 'pickup' ? '#fff' : ACCENT }} />
+          <span style={{ fontSize:11, fontWeight:700, color: selectingOn === 'pickup' ? '#fff' : DARK }}>
+            {selectingOn === 'pickup' ? 'Tapez sur la carte' : 'Choisir départ'}
+          </span>
+        </button>
+
+        {/* Sélectionner arrivée sur carte */}
+        <button onClick={() => setSelectingOn(selectingOn === 'dest' ? null : 'dest')}
+          style={{ position:'absolute', left:16, bottom: mapFullscreen ? 56 : 245, zIndex:900, padding:'6px 12px', background: selectingOn === 'dest' ? RED : '#fff', border:'none', borderRadius:20, cursor:'pointer', display:'flex', alignItems:'center', gap:6, boxShadow:'0 2px 8px rgba(0,0,0,.2)' }}>
+          <div style={{ width:8, height:8, borderRadius:'50%', background: selectingOn === 'dest' ? '#fff' : RED }} />
+          <span style={{ fontSize:11, fontWeight:700, color: selectingOn === 'dest' ? '#fff' : DARK }}>
+            {selectingOn === 'dest' ? 'Tapez sur la carte' : 'Choisir arrivée'}
+          </span>
+        </button>
+
+        {/* Curseur de sélection sur la carte */}
+        {selectingOn && (
+          <div style={{ position:'absolute', top:'50%', left:'50%', transform:'translate(-50%,-50%)', zIndex:901, pointerEvents:'none' }}>
+            <div style={{ width:24, height:24, borderRadius:'50%', background: selectingOn === 'pickup' ? ACCENT : RED, border:'3px solid #fff', boxShadow:'0 2px 8px rgba(0,0,0,.4)', animation:'ping 1.5s ease-in-out infinite' }} />
+            <style>{`@keyframes ping{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.4);opacity:.7}}`}</style>
+          </div>
+        )}
+
         {/* Bouton SOS */}
-        <button onClick={() => setShowSOS(true)} style={{ position:'absolute', right:16, bottom:140, zIndex:900, width:44, height:44, background:RED, border:'none', borderRadius:'50%', cursor:'pointer', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', boxShadow:'0 4px 16px rgba(239,68,68,.5)', lineHeight:1 }}>
+        <button onClick={() => setShowSOS(true)} style={{ position:'absolute', right:16, bottom: mapFullscreen ? 120 : 300, zIndex:900, width:44, height:44, background:RED, border:'none', borderRadius:'50%', cursor:'pointer', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', boxShadow:'0 4px 16px rgba(239,68,68,.5)', lineHeight:1 }}>
           <FiAlertTriangle size={17} color="#fff" />
           <span style={{ fontSize:8, color:'#fff', marginTop:1, fontWeight:700 }}>SOS</span>
         </button>
@@ -731,8 +802,14 @@ function HomeTab({ onBookRide }) {
         )}
       </div>
 
-      {/* Panneau bas */}
-      <div style={{ background:'#fff', borderRadius:'24px 24px 0 0', padding:'14px 16px 12px', boxShadow:'0 -6px 24px rgba(0,0,0,.12)', marginTop:'-22px', position:'relative', zIndex:10 }}>
+      {/* Panneau bas — caché en plein écran */}
+      {mapFullscreen && (
+        <button onClick={() => setMapFullscreen(false)}
+          style={{ position:'fixed', bottom:20, left:'50%', transform:'translateX(-50%)', zIndex:1000, padding:'12px 24px', background:'#1a1d2e', border:'none', borderRadius:30, color:'#fff', fontWeight:700, fontSize:13, cursor:'pointer', boxShadow:'0 4px 20px rgba(0,0,0,.4)' }}>
+          ✓ Confirmer — fermer la carte
+        </button>
+      )}
+      <div style={{ background:'#fff', borderRadius:'24px 24px 0 0', padding:'14px 16px 12px', boxShadow:'0 -6px 24px rgba(0,0,0,.12)', marginTop:'-22px', position:'relative', zIndex:10, display: mapFullscreen ? 'none' : 'block' }}>
         <div style={{ width:40, height:4, background:'#e2e8f0', borderRadius:4, margin:'0 auto 12px' }} />
 
         {/* Départ — cliquable pour modifier */}
