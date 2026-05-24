@@ -539,6 +539,7 @@ function HomeTab({ onBookRide }) {
   const [route, setRoute]           = useState(null)
   const [service, setService]       = useState('taxi')
   const [showDestSearch, setShowDestSearch] = useState(false)
+  const [showPickupSearch, setShowPickupSearch] = useState(false)
   const [showBooking, setShowBooking] = useState(false)
   const [bookStep, setBookStep]     = useState(0)
   const [driver, setDriver]         = useState(null)
@@ -586,73 +587,75 @@ function HomeTab({ onBookRide }) {
   }, [])
   const services = Object.values(SERVICE_TYPES)
 
-  // GPS + Reverse Geocoding immédiat
+  // GPS + Reverse Geocoding — récupère la VRAIE position actuelle
   useEffect(() => {
     let mounted = true
     let watchId = null
-    let highAccWatchId = null
 
-    const applyPos = async (lat, lng, accurate = false) => {
+    const applyPos = async (lat, lng) => {
       if (!mounted) return
       const arr = [lat, lng]
       setUserPos(arr)
       setPickupPos(arr)
-      if (accurate) setGpsOk(true)
-      const label = await reverseGeocode(lat, lng)
-      if (mounted) {
-        setPickupLabel('📍 ' + label)
-        if (!accurate) {
-          // Position approx — continuer à chercher la précise
-          setGpsOk(false)
+      setGpsOk(true)
+      window._livigo_gps = { lat, lng }
+      // Reverse geocoding pour afficher l'adresse réelle
+      setPickupLabel('📍 Position actuelle')
+      try {
+        const label = await reverseGeocode(lat, lng)
+        if (mounted && label && label !== 'Ma position actuelle') {
+          setPickupLabel('📍 ' + label)
         }
-      }
+      } catch {}
     }
 
     if (!navigator.geolocation) {
-      setPickupPos(DAKAR); setPickupLabel('Sacré-Cœur, Dakar'); setGpsOk(false)
+      setPickupPos(DAKAR)
+      setPickupLabel('Dakar (GPS non disponible)')
+      setGpsOk(false)
       return () => { mounted = false }
     }
 
-    // ÉTAPE 1: Position rapide (réseau/cache) pour afficher quelque chose immédiatement
+    // Si position déjà obtenue à l'écran de démarrage, l'appliquer immédiatement
     if (window._livigo_gps) {
-      applyPos(window._livigo_gps.lat, window._livigo_gps.lng, false)
+      applyPos(window._livigo_gps.lat, window._livigo_gps.lng)
+    } else {
+      setPickupLabel('📍 Localisation en cours...')
     }
 
-    // ÉTAPE 2: watchPosition haute précision — obtient la VRAIE position GPS
-    highAccWatchId = navigator.geolocation.watchPosition(
+    // watchPosition sans cache (maximumAge:0) — obtient la position fraîche
+    // Tentative 1: haute précision GPS (satellites)
+    let gotAccurate = false
+    const highAccId = navigator.geolocation.watchPosition(
       (pos) => {
         if (!mounted) return
-        // accuracy < 100m = position précise
-        const isAccurate = pos.coords.accuracy < 100
-        applyPos(pos.coords.latitude, pos.coords.longitude, isAccurate)
-        window._livigo_gps = { lat: pos.coords.latitude, lng: pos.coords.longitude }
-        if (isAccurate && highAccWatchId !== null) {
-          // Position précise obtenue — passer en mode basse fréquence
-          navigator.geolocation.clearWatch(highAccWatchId)
-          highAccWatchId = null
-          watchId = navigator.geolocation.watchPosition(
-            (p) => { if(p.coords.accuracy < 200) applyPos(p.coords.latitude, p.coords.longitude, true) },
-            () => {},
-            { enableHighAccuracy: false, maximumAge: 10000, timeout: 20000 }
-          )
-        }
+        gotAccurate = true
+        applyPos(pos.coords.latitude, pos.coords.longitude)
       },
-      (err) => {
-        if (!mounted) return
-        if (!window._livigo_gps) {
-          setPickupPos(DAKAR)
-          setPickupLabel('Sacré-Cœur, Dakar')
-          setGpsOk(false)
-        }
+      () => {
+        // GPS haute précision indisponible — fallback réseau
+        if (!mounted || gotAccurate) return
+        watchId = navigator.geolocation.watchPosition(
+          (pos) => { if (mounted) applyPos(pos.coords.latitude, pos.coords.longitude) },
+          () => {
+            // Aucun GPS → position par défaut centre Dakar SANS nom "Sacré-Cœur"
+            if (mounted && !window._livigo_gps) {
+              setPickupPos(DAKAR)
+              setPickupLabel('Dakar, Sénégal')
+              setGpsOk(false)
+            }
+          },
+          { enableHighAccuracy: false, maximumAge: 0, timeout: 15000 }
+        )
       },
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
     )
 
     const unsub = onNetworkChange(setOnline)
     return () => {
       mounted = false
+      navigator.geolocation.clearWatch(highAccId)
       if (watchId !== null) navigator.geolocation.clearWatch(watchId)
-      if (highAccWatchId !== null) navigator.geolocation.clearWatch(highAccWatchId)
       unsub?.()
     }
   }, [])
@@ -670,6 +673,23 @@ function HomeTab({ onBookRide }) {
     if (!result) return
     setDestLabel(result.label)
     setDestPos([result.lat, result.lon])
+  }
+
+  const handlePickupSelect = (result) => {
+    setShowPickupSearch(false)
+    if (!result) return
+    // Bouton "Ma position actuelle"
+    if (result.useGPS) {
+      if (window._livigo_gps) {
+        setPickupPos([window._livigo_gps.lat, window._livigo_gps.lng])
+        setPickupLabel('📍 Position actuelle')
+        setGpsOk(true)
+      }
+      return
+    }
+    setPickupLabel('📍 ' + result.label)
+    setPickupPos([result.lat, result.lon])
+    setGpsOk(false) // position manuelle, pas GPS
   }
 
   const handleBook = async () => {
@@ -729,7 +749,7 @@ function HomeTab({ onBookRide }) {
               {!online && <div style={{ background:'#fee2e2', borderRadius:20, padding:'5px 10px', fontSize:11, fontWeight:600, color:RED, display:'flex', alignItems:'center', gap:4 }}><FiWifiOff size={12} />Hors ligne</div>}
               <div style={{ background:'rgba(255,255,255,.95)', borderRadius:20, padding:'5px 10px', display:'flex', alignItems:'center', gap:5, fontSize:11, fontWeight:600 }}>
                 <div style={{ width:7, height:7, borderRadius:'50%', background: gpsOk ? ACCENT : ORANGE }} />
-                {gpsOk ? `${drivers.length} proches` : pickupLabel === 'Localisation...' ? '📍 Recherche...' : '📍 Position approx.'}
+                {gpsOk ? `${drivers.length} conducteurs proches` : pickupLabel.includes('Localisation') ? '📍 Localisation...' : '📍 GPS en attente'}
               </div>
             </div>
           </div>
@@ -814,19 +834,7 @@ function HomeTab({ onBookRide }) {
 
         {/* Départ — cliquable pour modifier */}
         <div
-          onClick={() => {
-            // Permettre de modifier le départ manuellement
-            const newPickup = prompt('Modifier le point de départ (laissez vide pour position GPS)')
-            if (newPickup && newPickup.trim()) {
-              setPickupLabel(newPickup.trim())
-              // Rechercher l'adresse
-              searchAddress(newPickup.trim()).then(results => {
-                if (results.length > 0) {
-                  setPickupPos([results[0].lat, results[0].lon])
-                }
-              })
-            }
-          }}
+          onClick={() => setShowPickupSearch(true)}
           style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 14px', background:BG, borderRadius:12, marginBottom:6, border:`1.5px solid ${gpsOk ? ACCENT : '#e2e8f0'}`, cursor:'pointer' }}>
           <div style={{ width:9, height:9, borderRadius:'50%', background: gpsOk ? ACCENT : ORANGE, flexShrink:0 }} />
           <span style={{ flex:1, fontSize:13, color: gpsOk ? DARK : '#94a3b8', fontWeight: gpsOk ? 600 : 400 }}>{pickupLabel}</span>
@@ -888,6 +896,29 @@ function HomeTab({ onBookRide }) {
 
       {/* Modals */}
       {showDestSearch && <DestinationSearch onSelect={handleDestSelect} />}
+      {showPickupSearch && (
+        <div style={{ position:'fixed', inset:0, background:'#fff', zIndex:2000, display:'flex', flexDirection:'column' }}>
+          <div style={{ display:'flex', alignItems:'center', gap:12, padding:'16px 16px 0', borderBottom:'1px solid #e2e8f0', paddingBottom:12 }}>
+            <button onClick={() => setShowPickupSearch(false)} style={{ background:'none', border:'none', cursor:'pointer', padding:4 }}><FiX size={22} /></button>
+            <span style={{ fontWeight:700, fontSize:16 }}>Modifier le point de départ</span>
+          </div>
+          {/* Bouton GPS ma position */}
+          <button
+            onClick={() => handlePickupSelect({ useGPS: true })}
+            style={{ display:'flex', alignItems:'center', gap:12, padding:'14px 16px', background:'#f0fdf4', border:'none', borderBottom:'1px solid #dcfce7', cursor:'pointer', textAlign:'left' }}>
+            <div style={{ width:36, height:36, borderRadius:'50%', background:ACCENT, display:'flex', alignItems:'center', justifyContent:'center' }}>
+              <FiNavigation size={16} color='#fff' />
+            </div>
+            <div>
+              <div style={{ fontWeight:700, fontSize:14, color:DARK }}>📍 Ma position actuelle</div>
+              <div style={{ fontSize:12, color:'#64748b' }}>Utiliser votre localisation GPS</div>
+            </div>
+          </button>
+          <div style={{ flex:1, overflow:'auto' }}>
+            <DestinationSearch onSelect={handlePickupSelect} />
+          </div>
+        </div>
+      )}
 
       {showBooking && (
         <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.75)', display:'flex', alignItems:'flex-end', zIndex:2000 }}>
@@ -1184,22 +1215,17 @@ export default function UserAppComplete() {
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         clearTimeout(safetyTimer)
-        // Sauvegarder la position pour HomeTab
+        // Sauvegarder la position fraîche pour HomeTab
         window._livigo_gps = { lat: pos.coords.latitude, lng: pos.coords.longitude }
         // GPS accordé → aller directement à l'app (skip splash)
         setGpsStep('app')
       },
       (err) => {
         clearTimeout(safetyTimer)
-        if (err.code === 1) {
-          // Permission refusée → montrer splash puis écran GPS explicatif
-          setGpsStep('splash')
-        } else {
-          // Timeout ou erreur réseau → aller au splash
-          setGpsStep('splash')
-        }
+        // Dans tous les cas, aller au splash pour permettre à l'utilisateur de continuer
+        setGpsStep('splash')
       },
-      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     )
   }, [gpsStep])
 
@@ -1263,8 +1289,8 @@ export default function UserAppComplete() {
   if (gpsStep === 'gps_request') {
     const doRequestGPS = () => {
       if (!navigator.geolocation) { setGpsStep('app'); return }
-      const safetyTimer = setTimeout(() => setGpsStep('app'), 12000)
-      // Essai 1: getCurrentPosition
+      const safetyTimer = setTimeout(() => setGpsStep('app'), 15000)
+      // Haute précision, jamais de cache
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           clearTimeout(safetyTimer)
@@ -1272,7 +1298,7 @@ export default function UserAppComplete() {
           setGpsStep('app')
         },
         () => {
-          // Essai 2: watchPosition si getCurrentPosition échoue
+          // Fallback watchPosition
           const wid = navigator.geolocation.watchPosition(
             (pos) => {
               clearTimeout(safetyTimer)
@@ -1281,10 +1307,10 @@ export default function UserAppComplete() {
               setGpsStep('app')
             },
             () => { clearTimeout(safetyTimer); setGpsStep('app') },
-            { enableHighAccuracy: false, timeout: 8000, maximumAge: 0 }
+            { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
           )
         },
-        { enableHighAccuracy: false, timeout: 5000, maximumAge: 0 }
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
       )
     }
     return (
