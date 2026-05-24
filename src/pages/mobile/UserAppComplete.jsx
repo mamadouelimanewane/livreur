@@ -17,6 +17,10 @@ import { isOnline, onNetworkChange } from '../../services/api/offlineCacheServic
 import { t, setLanguage, getLanguage, LANGUAGES } from '../../services/api/i18nService'
 import { createRideRequest } from '../../services/api/realtimeService'
 import { locationService, decodePolyline } from '../../services/api/locationService'
+import { getUserReferralCode, getReferralStats, buildShareMessage } from '../../services/api/referralService'
+import { TIP_OPTIONS, sendTip, createSplitRequest, buildSplitMessage, submitRating, RATING_TAGS } from '../../services/api/tipSplitService'
+import LiviBrain from '../../services/api/livibrainService'
+import { addFavoriteDriver, getFavoriteDrivers, removeFavoriteDriver } from '../../services/api/favoritesService'
 import { LIVIPASS_PLANS, subscribeLiviPass, applyPassPricing, daysRemaining } from '../../services/api/livipassService'
 
 // Fix Leaflet icons
@@ -271,6 +275,138 @@ function SOSModal({ pos, onClose }) {
   )
 }
 
+/* ── ÉCRAN POST-COURSE ── */
+function PostRideScreen({ ride, driver, onClose }) {
+  const [step, setStep]     = useState('rating')   // rating | tip | done
+  const [stars, setStars]   = useState(0)
+  const [hovStar, setHovStar] = useState(0)
+  const [tags, setTags]     = useState([])
+  const [tip, setTip]       = useState(null)
+  const [sending, setSending] = useState(false)
+  const [showSplit, setShowSplit] = useState(false)
+  const [splitDone, setSplitDone] = useState(false)
+
+  const rateTags = RATING_TAGS[stars] || []
+
+  const handleRating = async () => {
+    if (stars === 0) return
+    setSending(true)
+    await submitRating({ rideId: ride?.id || 'demo', driverId: driver?.id || 'drv-demo', stars, tags })
+    setSending(false)
+    setStep('tip')
+  }
+
+  const handleTip = async (amount) => {
+    setTip(amount)
+    setSending(true)
+    await sendTip({ rideId: ride?.id || 'demo', driverId: driver?.id || 'drv-demo', amount })
+    setSending(false)
+    setStep('done')
+  }
+
+  const handleSplit = async () => {
+    const result = await createSplitRequest({ rideId: ride?.id || 'demo', totalAmount: ride?.price || 1200, initiatorId: 'user-demo', participants: [] })
+    const msg = buildSplitMessage({ share: result.share, totalAmount: ride?.price || 1200, participants: [], link: result.link })
+    if (navigator.share) navigator.share({ title: 'Partage de frais LiviGo', text: msg })
+    else navigator.clipboard?.writeText(msg)
+    setSplitDone(true)
+  }
+
+  return (
+    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.75)', display:'flex', alignItems:'flex-end', zIndex:3000 }}>
+      <div style={{ background:'#fff', borderRadius:'24px 24px 0 0', padding:'20px 20px 28px', width:'100%' }}>
+        <div style={{ width:40, height:4, background:'#e2e8f0', borderRadius:4, margin:'0 auto 16px' }} />
+
+        {step === 'rating' && (
+          <>
+            <div style={{ textAlign:'center', marginBottom:16 }}>
+              <div style={{ fontSize:13, color:'#64748b' }}>Course terminée · {ride?.price?.toLocaleString('fr-FR') || '1 200'} FCFA</div>
+              <div style={{ fontSize:16, fontWeight:700, color:'#1a1d2e', marginTop:4 }}>Comment s'est passée votre course ?</div>
+            </div>
+            {/* Étoiles */}
+            <div style={{ display:'flex', justifyContent:'center', gap:10, marginBottom:16 }}>
+              {[1,2,3,4,5].map(s => (
+                <button key={s} onMouseEnter={() => setHovStar(s)} onMouseLeave={() => setHovStar(0)} onClick={() => setStars(s)}
+                  style={{ fontSize:36, background:'transparent', border:'none', cursor:'pointer', transition:'transform .1s', transform: (hovStar||stars) >= s ? 'scale(1.2)' : 'scale(1)', filter: (hovStar||stars) >= s ? 'none' : 'grayscale(1)' }}>
+                  ⭐
+                </button>
+              ))}
+            </div>
+            {/* Tags contextuels */}
+            {stars > 0 && rateTags.length > 0 && (
+              <div style={{ display:'flex', flexWrap:'wrap', gap:6, justifyContent:'center', marginBottom:14 }}>
+                {rateTags.map(tag => (
+                  <button key={tag} onClick={() => setTags(p => p.includes(tag) ? p.filter(t => t !== tag) : [...p, tag])}
+                    style={{ padding:'6px 12px', borderRadius:20, border:`1.5px solid ${tags.includes(tag) ? '#22c55e' : '#e2e8f0'}`, background: tags.includes(tag) ? '#dcfce7' : '#fff', fontSize:12, fontWeight:600, color: tags.includes(tag) ? '#16a34a' : '#374151', cursor:'pointer' }}>
+                    {tag}
+                  </button>
+                ))}
+              </div>
+            )}
+            {/* Conducteur info */}
+            <div style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 12px', background:'#f8fafc', borderRadius:12, marginBottom:14 }}>
+              <div style={{ width:40, height:40, borderRadius:'50%', background:'#1a1d2e', display:'flex', alignItems:'center', justifyContent:'center', color:'#fff', fontWeight:700 }}>
+                {driver?.name?.split(' ').map(n=>n[0]).join('') || 'AD'}
+              </div>
+              <div style={{ flex:1 }}>
+                <div style={{ fontSize:13, fontWeight:700 }}>{driver?.name || 'Amadou D.'}</div>
+                <div style={{ fontSize:11, color:'#64748b' }}>{driver?.vehicle || 'Moto Yamaha'}</div>
+              </div>
+              <div style={{ fontSize:11, color:'#22c55e', fontWeight:600 }}>⭐ {driver?.rating || '4.8'}</div>
+            </div>
+            {/* Split fare */}
+            <button onClick={handleSplit} style={{ width:'100%', padding:'10px', borderRadius:12, background:'#f0fdf4', border:'1.5px solid #86efac', color:'#16a34a', fontWeight:600, fontSize:13, cursor:'pointer', marginBottom:10, display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}>
+              {splitDone ? '✅ Lien de partage copié !' : '👥 Partager les frais entre amis'}
+            </button>
+            <button onClick={handleRating} disabled={stars === 0 || sending} style={{ width:'100%', padding:'14px', borderRadius:14, background: stars === 0 ? '#94a3b8' : '#22c55e', border:'none', color:'#fff', fontWeight:700, fontSize:15, cursor: stars === 0 ? 'not-allowed' : 'pointer' }}>
+              {sending ? 'Envoi...' : stars === 0 ? 'Donnez une note' : 'Valider ma note →'}
+            </button>
+          </>
+        )}
+
+        {step === 'tip' && (
+          <>
+            <div style={{ textAlign:'center', marginBottom:20 }}>
+              <div style={{ fontSize:24 }}>💝</div>
+              <div style={{ fontSize:16, fontWeight:700, color:'#1a1d2e', marginTop:6 }}>Laisser un pourboire ?</div>
+              <div style={{ fontSize:12, color:'#64748b', marginTop:4 }}>100% reversé à {driver?.name || 'votre conducteur'}</div>
+            </div>
+            <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:8, marginBottom:16 }}>
+              {TIP_OPTIONS.map(opt => (
+                <button key={opt.amount} onClick={() => handleTip(opt.amount)}
+                  style={{ padding:'12px 4px', borderRadius:12, border:`1.5px solid ${tip===opt.amount?'#22c55e':'#e2e8f0'}`, background: tip===opt.amount?'#dcfce7':'#fff', cursor:'pointer', textAlign:'center' }}>
+                  {opt.emoji && <div style={{ fontSize:16 }}>{opt.emoji}</div>}
+                  <div style={{ fontSize:11, fontWeight:700, color: tip===opt.amount?'#16a34a':'#374151', marginTop:2 }}>{opt.label}</div>
+                </button>
+              ))}
+            </div>
+            <button onClick={() => setStep('done')} style={{ width:'100%', padding:'12px', borderRadius:12, background:'transparent', border:'1.5px solid #e2e8f0', cursor:'pointer', color:'#64748b', fontSize:13 }}>
+              Ignorer
+            </button>
+          </>
+        )}
+
+        {step === 'done' && (
+          <div style={{ textAlign:'center', padding:'8px 0' }}>
+            <div style={{ fontSize:48 }}>🎉</div>
+            <h3 style={{ fontSize:18, fontWeight:800, color:'#22c55e', margin:'8px 0 4px' }}>Merci !</h3>
+            <p style={{ fontSize:13, color:'#64748b', marginBottom:16 }}>
+              {tip > 0 ? `Pourboire de ${tip} FCFA envoyé à ${driver?.name || 'votre conducteur'}.` : 'Votre avis a été transmis.'}
+              {' '}Vous avez gagné <b>+15 LiviStars</b> !
+            </p>
+            <div style={{ background:'#f0fdf4', borderRadius:14, padding:12, marginBottom:16 }}>
+              <div style={{ fontSize:12, color:'#16a34a', fontWeight:600 }}>🏆 +15 LiviStars ajoutés à votre compte</div>
+            </div>
+            <button onClick={onClose} style={{ width:'100%', padding:'14px', borderRadius:14, background:'#22c55e', border:'none', color:'#fff', fontWeight:700, fontSize:15, cursor:'pointer' }}>
+              Retour à l'accueil
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 /* ── BARRE DE RECHERCHE DESTINATION ── */
 const SHORTCUTS = [
   { label:'Maison',   icon:'🏠', key:'home' },
@@ -398,6 +534,41 @@ function HomeTab({ onBookRide }) {
   const [showChat, setShowChat]     = useState(false)
   const [online, setOnline]         = useState(isOnline())
   const drivers = useFakeDrivers(userPos, service)
+  const [surgeInfo, setSurgeInfo] = useState(null)
+  const [surgeTimer, setSurgeTimer] = useState(60)
+  const [showPostRide, setShowPostRide] = useState(false)
+  const [completedRide, setCompletedRide] = useState(null)
+  const [favoriteDrivers, setFavoriteDrivers] = useState([])
+
+  // Calcul prix dynamique LiviBrain au chargement
+  useEffect(() => {
+    const brain = LiviBrain
+    const hour = new Date().getHours()
+    const isRush = (hour >= 7 && hour <= 9) || (hour >= 17 && hour <= 20)
+    const isNight = hour >= 22 || hour < 5
+    const weather = 'sunny' // En prod: récupérer météo réelle
+    const zone = 'dakar_centre'
+    try {
+      const pricing = brain.calculateDynamicPrice(1200, zone, weather)
+      const mult = parseFloat(pricing.breakdown?.total || '1.0')
+      if (mult > 1.1) {
+        setSurgeInfo({
+          multiplier: mult,
+          pct: Math.round((mult - 1) * 100),
+          reason: isRush ? 'Heure de pointe' : isNight ? 'Tarif nuit' : 'Forte demande',
+          weather: weather === 'rainy' ? '🌧️' : weather === 'cloudy' ? '☁️' : '☀️'
+        })
+        let t = 60
+        const iv = setInterval(() => { t--; setSurgeTimer(t); if (t <= 0) { clearInterval(iv); setSurgeInfo(null) } }, 1000)
+        return () => clearInterval(iv)
+      }
+    } catch {}
+  }, [])
+
+  // Charger conducteurs favoris
+  useEffect(() => {
+    getFavoriteDrivers('user-demo').then(fav => setFavoriteDrivers(fav || [])).catch(() => {})
+  }, [])
   const services = Object.values(SERVICE_TYPES)
 
   // GPS + Reverse Geocoding immédiat
@@ -572,6 +743,27 @@ function HomeTab({ onBookRide }) {
           <FiSearch size={16} color={destPos ? RED : '#94a3b8'} />
         </button>
 
+        {/* Badge Surge pricing */}
+        {surgeInfo && (
+          <div style={{ background:'#fff7ed', border:'1.5px solid #f59e0b', borderRadius:12, padding:'8px 12px', marginBottom:10, display:'flex', alignItems:'center', gap:10 }}>
+            <span style={{ fontSize:18 }}>{surgeInfo.weather}</span>
+            <div style={{ flex:1 }}>
+              <div style={{ fontSize:12, fontWeight:700, color:'#92400e' }}>
+                Forte demande — +{surgeInfo.pct}% {surgeInfo.reason}
+              </div>
+              <div style={{ fontSize:10, color:'#b45309' }}>
+                Prix garanti si vous commandez dans {surgeTimer}s
+              </div>
+            </div>
+            <div style={{ textAlign:'right' }}>
+              <div style={{ fontSize:13, fontWeight:800, color:'#92400e' }}>x{surgeInfo.multiplier.toFixed(1)}</div>
+              <div style={{ width:40, height:3, background:'#fde68a', borderRadius:2, marginTop:2 }}>
+                <div style={{ height:'100%', width:`${(surgeTimer/60)*100}%`, background:'#f59e0b', borderRadius:2, transition:'width 1s linear' }} />
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Services */}
         <div style={{ display:'flex', gap:7, marginBottom:12, overflowX:'auto', paddingBottom:2 }}>
           {services.map(s => (
@@ -631,7 +823,18 @@ function HomeTab({ onBookRide }) {
                   <button onClick={() => { setShowBooking(false); setShowSOS(true) }} style={{ padding:'10px 0', background:'#fee2e2', border:'none', borderRadius:12, cursor:'pointer', display:'flex', flexDirection:'column', alignItems:'center', gap:4, fontSize:11, fontWeight:600, color:RED }}><FiAlertTriangle size={18} />SOS</button>
                 </div>
                 <div style={{ display:'flex', gap:8 }}>
-                  <button onClick={() => { setShowBooking(false); onBookRide?.() }} style={{ flex:2, padding:'13px', borderRadius:12, background:ACCENT, border:'none', color:'#fff', fontWeight:700, fontSize:14, cursor:'pointer' }}>Suivre le trajet</button>
+                  <button onClick={() => { setShowBooking(false); setCompletedRide({ id:'ride-demo', price: estPrice }); setTimeout(() => setShowPostRide(true), 8000); onBookRide?.() }} style={{ flex:2, padding:'13px', borderRadius:12, background:ACCENT, border:'none', color:'#fff', fontWeight:700, fontSize:14, cursor:'pointer' }}>Suivre le trajet</button>
+                  <button
+                    onClick={async () => {
+                      const isFav = favoriteDrivers.some(f => f.driver_id === driver?.id)
+                      if (isFav) { await removeFavoriteDriver('user-demo', driver?.id); setFavoriteDrivers(p => p.filter(f => f.driver_id !== driver?.id)) }
+                      else { await addFavoriteDriver('user-demo', driver?.id || 'drv-demo'); setFavoriteDrivers(p => [...p, { driver_id: driver?.id || 'drv-demo' }]) }
+                    }}
+                    style={{ width:46, height:46, borderRadius:12, background: favoriteDrivers.some(f => f.driver_id === driver?.id) ? '#fee2e2' : '#f1f5f9', border:'none', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', fontSize:20 }}
+                    title="Conducteur favori"
+                  >
+                    {favoriteDrivers.some(f => f.driver_id === driver?.id) ? '❤️' : '🤍'}
+                  </button>
                   <button onClick={() => setShowBooking(false)} style={{ flex:1, padding:'13px', borderRadius:12, background:'#f1f5f9', border:'none', fontWeight:600, fontSize:13, cursor:'pointer' }}>Annuler</button>
                 </div>
               </>
@@ -641,6 +844,7 @@ function HomeTab({ onBookRide }) {
       )}
 
       {showSOS  && <SOSModal pos={userPos} onClose={() => setShowSOS(false)} />}
+      {showPostRide && <PostRideScreen ride={completedRide} driver={driver} onClose={() => { setShowPostRide(false); setCompletedRide(null) }} />}
       {showChat && <ChatModal rideId="demo" onClose={() => setShowChat(false)} driverName={driver?.name||'Conducteur'} />}
     </div>
   )
@@ -692,6 +896,14 @@ function ActivityTab() {
 function ProfileTab() {
   const [lang, setLang] = useState(getLanguage())
   const [showLiviPass, setShowLiviPass] = useState(false)
+  const [showReferral, setShowReferral] = useState(false)
+  const [referralCode, setReferralCode] = useState('')
+  const [referralStats, setReferralStats] = useState({ count:0, earned:0 })
+
+  useEffect(() => {
+    getUserReferralCode('user-demo', 'Aïcha Diallo').then(code => setReferralCode(code))
+    getReferralStats('user-demo').then(stats => setReferralStats(stats))
+  }, [])
   const [hasPass, setHasPass] = useState(false)
   const [passExpiry, setPassExpiry] = useState(null)
   const [subscribing, setSubscribing] = useState(false)
@@ -713,6 +925,7 @@ function ProfileTab() {
     { icon:<FiShield size={18}/>, label:'Sécurité', val:'Compte vérifié ✓', c:'#dbeafe', ic:BLUE },
     { icon:<FiPhone size={18}/>, label:'Support 24/7', c:'#f3f4f6', ic:'#374151' },
     { icon:<FiStar size={18}/>, label:'LiviStars', val:'247 points', c:'#fef3c7', ic:ORANGE },
+    { icon:<FiShare2 size={18}/>, label:'Parrainage', val: referralStats.count > 0 ? `${referralStats.count} ami(s) parrainé(s) · +${referralStats.earned.toLocaleString('fr-FR')} FCFA` : 'Invitez vos amis — +1 000 FCFA', c:'#f0fdf4', ic:'#16a34a', action:() => setShowReferral(true) },
     { icon:<FiBell size={18}/>, label:'Notifications', val:'Push activées', c:'#ede9fe', ic:'#7c3aed' },
   ]
   return (
@@ -799,6 +1012,40 @@ function ProfileTab() {
               </div>
             ))}
             <button onClick={() => setShowLiviPass(false)} style={{ width:'100%', padding:12, background:'transparent', border:'1.5px solid #e2e8f0', borderRadius:12, cursor:'pointer', color:'#64748b', fontSize:13 }}>Fermer</button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Parrainage */}
+      {showReferral && (
+        <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.7)', zIndex:3000, display:'flex', flexDirection:'column' }}>
+          <div style={{ flex:1 }} onClick={() => setShowReferral(false)} />
+          <div style={{ background:'#fff', borderRadius:'24px 24px 0 0', padding:24 }}>
+            <div style={{ width:40, height:4, background:'#e2e8f0', borderRadius:4, margin:'0 auto 16px' }} />
+            <div style={{ textAlign:'center', marginBottom:20 }}>
+              <div style={{ fontSize:32 }}>🎁</div>
+              <h2 style={{ fontSize:20, fontWeight:800, color:'#16a34a', margin:'6px 0 4px' }}>Parrainez vos amis</h2>
+              <p style={{ fontSize:13, color:'#64748b' }}>Vous gagnez 1 000 FCFA · Votre ami -20% sur sa 1ère course</p>
+            </div>
+            <div style={{ background:'#f0fdf4', border:'2px dashed #86efac', borderRadius:16, padding:'16px', textAlign:'center', marginBottom:16 }}>
+              <div style={{ fontSize:11, color:'#64748b', marginBottom:4 }}>Votre code parrain</div>
+              <div style={{ fontSize:28, fontWeight:900, color:'#16a34a', letterSpacing:4 }}>{referralCode || '...'}</div>
+              <button onClick={() => navigator.clipboard?.writeText(referralCode)} style={{ marginTop:8, padding:'5px 14px', borderRadius:20, background:'#16a34a', border:'none', color:'#fff', fontSize:11, fontWeight:700, cursor:'pointer' }}>Copier</button>
+            </div>
+            <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8, marginBottom:16 }}>
+              <div style={{ background:'#f8fafc', borderRadius:12, padding:12, textAlign:'center' }}>
+                <div style={{ fontSize:22, fontWeight:800, color:'#16a34a' }}>{referralStats.count}</div>
+                <div style={{ fontSize:11, color:'#64748b' }}>Amis parrainés</div>
+              </div>
+              <div style={{ background:'#f8fafc', borderRadius:12, padding:12, textAlign:'center' }}>
+                <div style={{ fontSize:22, fontWeight:800, color:'#16a34a' }}>{(referralStats.earned||0).toLocaleString('fr-FR')}</div>
+                <div style={{ fontSize:11, color:'#64748b' }}>FCFA gagnés</div>
+              </div>
+            </div>
+            <button onClick={() => { const msg = buildShareMessage(referralCode); if(navigator.share) navigator.share({title:'LiviGo',text:msg}); else navigator.clipboard?.writeText(msg) }} style={{ width:'100%', padding:'14px', borderRadius:14, background:'#16a34a', border:'none', color:'#fff', fontWeight:700, fontSize:14, cursor:'pointer', marginBottom:10 }}>
+              📲 Partager sur WhatsApp
+            </button>
+            <button onClick={() => setShowReferral(false)} style={{ width:'100%', padding:12, background:'transparent', border:'1.5px solid #e2e8f0', borderRadius:12, cursor:'pointer', color:'#64748b', fontSize:13 }}>Fermer</button>
           </div>
         </div>
       )}

@@ -1,6 +1,6 @@
 {
-  "appId": "com.sur.driver",
-  "appName": "LiviGo Conducteur",
+  "appId": "com.sur.user",
+  "appName": "LiviGo Utilisateur",
   "webDir": "dist",
   "server": {
     "androidScheme": "https",
@@ -10,6 +10,10 @@
       "router.project-osrm.org",
       "*.tile.openstreetmap.org"
     ]
+  },
+  "android": {
+    "allowMixedContent": true,
+    "captureInput": true
   },
   "plugins": {
     "SplashScreen": {
@@ -22,15 +26,6 @@
     "StatusBar": {
       "style": "DARK",
       "backgroundColor": "#1a1d2e"
-    },
-    "Geolocation": {
-      "permissions": [
-        "location"
-      ]
     }
-  },
-  "android": {
-    "allowMixedContent": true,
-    "captureInput": true
   }
 }
