@@ -1224,48 +1224,43 @@ export default function UserAppComplete() {
 
   useEffect(() => onNetworkChange(setOnline), [])
 
-  // ── Déclenchement GPS uniquement sur tap utilisateur ──────────
+  // ── Déclenchement GPS sur tap — RESTE sur le splash jusqu'à réponse ──
   const handleCommencer = () => {
     if (!navigator.geolocation) { setGpsStep('app'); return }
 
+    // On reste sur le splash (gpsStep reste 'splash')
+    // On change juste le label du bouton pour montrer l'attente
     setGpsLoading(true)
-    setGpsStep('locating')
 
-    // Android déclenche la VRAIE popup native seulement si appelé
-    // depuis un handler de clic — jamais depuis useEffect au rendu
+    // Safety timer — si Android ne répond pas en 30s, on entre quand même
     const timer = setTimeout(() => {
-      // 15s max — entrer dans l'app même sans GPS
-      window._livigo_gps = null
+      setGpsLoading(false)
       setGpsStep('app')
-    }, 15000)
+    }, 30000)
 
-    // Essai 1 : getCurrentPosition haute précision
+    // getCurrentPosition déclenche la popup native Android
+    // On NE change PAS d'écran avant d'avoir la réponse
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         clearTimeout(timer)
         window._livigo_gps = { lat: pos.coords.latitude, lng: pos.coords.longitude }
         setGpsLoading(false)
-        setGpsStep('app')
+        setGpsStep('app')  // → seulement APRÈS autorisation
       },
-      () => {
-        // Essai 2 : watchPosition (certains Android Android préfèrent ça)
-        const wid = navigator.geolocation.watchPosition(
-          (pos) => {
-            clearTimeout(timer)
-            navigator.geolocation.clearWatch(wid)
-            window._livigo_gps = { lat: pos.coords.latitude, lng: pos.coords.longitude }
-            setGpsLoading(false)
-            setGpsStep('app')
-          },
-          () => {
-            clearTimeout(timer)
-            setGpsLoading(false)
-            setGpsStep('app')
-          },
-          { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
-        )
+      (err) => {
+        clearTimeout(timer)
+        // Permission refusée ou timeout
+        // On reste sur le splash et on propose l'écran GPS explicatif
+        setGpsLoading(false)
+        if (err.code === 1) {
+          // Refusé → montrer écran d'explication GPS
+          setGpsStep('gps_explain')
+        } else {
+          // Timeout/erreur → entrer dans l'app sans GPS
+          setGpsStep('app')
+        }
       },
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 25000 }
     )
   }
 
@@ -1367,17 +1362,44 @@ export default function UserAppComplete() {
               <span style={{ fontSize:12, color:'rgba(255,255,255,.6)' }}>Mode hors-ligne disponible</span>
             </div>
           )}
-          <button
-            onClick={handleCommencer}
-            style={{ width:'100%', padding:'18px 0', borderRadius:28, background:'linear-gradient(90deg,#22c55e,#16a34a)',
-              border:'none', fontSize:17, fontWeight:900, color:'#fff', cursor:'pointer', letterSpacing:.3,
-              boxShadow:'0 8px 32px rgba(34,197,94,.45)', display:'flex', alignItems:'center', justifyContent:'center', gap:10 }}>
-            <span>Commencer</span>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>
-            </svg>
-          </button>
-          <p style={{ textAlign:'center', fontSize:11, color:'rgba(255,255,255,.35)', marginTop:12, lineHeight:1.5 }}>
+          {/* État du bouton selon gpsLoading */}
+          {!gpsLoading ? (
+            <button
+              onClick={handleCommencer}
+              style={{ width:'100%', padding:'18px 0', borderRadius:28,
+                background:'linear-gradient(90deg,#22c55e,#16a34a)',
+                border:'none', fontSize:17, fontWeight:900, color:'#fff', cursor:'pointer', letterSpacing:.3,
+                boxShadow:'0 8px 32px rgba(34,197,94,.45)', display:'flex', alignItems:'center', justifyContent:'center', gap:10 }}>
+              <span>Commencer</span>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>
+              </svg>
+            </button>
+          ) : (
+            /* Écran d'attente GPS — DANS le splash, pas de changement d'écran */
+            <div style={{ textAlign:'center' }}>
+              <div style={{ background:'rgba(255,255,255,.08)', border:'1.5px solid rgba(34,197,94,.4)', borderRadius:24, padding:'20px 24px', marginBottom:14 }}>
+                <div style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:12, marginBottom:12 }}>
+                  <div style={{ width:20, height:20, borderRadius:'50%', border:'2.5px solid rgba(255,255,255,.2)', borderTopColor:'#22c55e', animation:'spin-slow .8s linear infinite' }} />
+                  <span style={{ fontSize:15, fontWeight:700, color:'#fff' }}>Activation du GPS…</span>
+                </div>
+                <p style={{ fontSize:13, color:'rgba(255,255,255,.7)', margin:'0 0 8px', lineHeight:1.6 }}>
+                  Une popup Android va apparaître.<br/>
+                  <b style={{ color:'#22c55e' }}>Appuyez sur "Autoriser"</b> pour continuer.
+                </p>
+                <div style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:8, padding:'8px 0', background:'rgba(34,197,94,.15)', borderRadius:12 }}>
+                  <span style={{ fontSize:18 }}>📍</span>
+                  <span style={{ fontSize:12, color:'rgba(255,255,255,.85)' }}>Accédez aux conducteurs proches de vous</span>
+                </div>
+              </div>
+              <button onClick={() => { setGpsLoading(false); setGpsStep('app') }}
+                style={{ padding:'10px 24px', borderRadius:20, background:'transparent',
+                  border:'1px solid rgba(255,255,255,.25)', color:'rgba(255,255,255,.6)', fontSize:12, cursor:'pointer' }}>
+                Continuer sans GPS
+              </button>
+            </div>
+          )}
+          <p style={{ textAlign:'center', fontSize:11, color:'rgba(255,255,255,.3)', marginTop:10, lineHeight:1.5 }}>
             En continuant, vous acceptez nos CGU · LiviGo SN © 2026
           </p>
         </div>
@@ -1385,42 +1407,65 @@ export default function UserAppComplete() {
     )
   }
 
-  // ── ÉCRAN LOCALISATION EN COURS ────────────────────────────────
-  if (gpsStep === 'locating') {
+  // ── ÉCRAN EXPLICATION GPS (si permission refusée) ──────────────
+  if (gpsStep === 'gps_explain') {
     return (
       <div style={{ minHeight:'100vh', background:'linear-gradient(175deg,#0f2027 0%,#1a3a2a 40%,#16a34a 100%)',
         display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center',
         color:'#fff', textAlign:'center', padding:32 }}>
-        <style>{`@keyframes spin { from{transform:rotate(0)} to{transform:rotate(360deg)} }`}</style>
 
-        {/* Anneau tournant */}
-        <div style={{ position:'relative', width:120, height:120, marginBottom:32 }}>
-          <div style={{ position:'absolute', inset:0, borderRadius:'50%',
-            border:'3px solid rgba(255,255,255,.1)' }} />
-          <div style={{ position:'absolute', inset:0, borderRadius:'50%',
-            border:'3px solid transparent', borderTopColor:'#22c55e',
-            animation:'spin 1s linear infinite' }} />
-          <div style={{ position:'absolute', inset:16, borderRadius:'50%',
-            background:'rgba(34,197,94,.15)', display:'flex', alignItems:'center', justifyContent:'center' }}>
-            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="10" r="3"/>
-              <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/>
-            </svg>
-          </div>
+        <div style={{ width:100, height:100, borderRadius:'50%', background:'rgba(34,197,94,.15)',
+          border:'2px solid rgba(34,197,94,.4)', display:'flex', alignItems:'center', justifyContent:'center', marginBottom:28 }}>
+          <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="10" r="3"/><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/>
+          </svg>
         </div>
 
-        <h2 style={{ fontSize:22, fontWeight:900, margin:'0 0 10px' }}>Localisation en cours…</h2>
-        <p style={{ fontSize:14, opacity:.75, lineHeight:1.7, maxWidth:260, margin:'0 auto 12px' }}>
-          Veuillez accepter la demande de localisation si elle apparaît
-        </p>
-        <p style={{ fontSize:12, opacity:.5, maxWidth:240, margin:'0 auto 32px', lineHeight:1.6 }}>
-          Activez le GPS dans vos paramètres si la demande n'apparaît pas
+        <h2 style={{ fontSize:22, fontWeight:900, margin:'0 0 10px' }}>Activer la localisation</h2>
+        <p style={{ fontSize:13, opacity:.8, lineHeight:1.7, maxWidth:280, margin:'0 auto 24px' }}>
+          LiviGo a besoin de votre position pour trouver les conducteurs proches.
         </p>
 
+        <div style={{ background:'rgba(255,255,255,.08)', borderRadius:18, padding:'16px 20px', marginBottom:24, width:'100%', maxWidth:300, textAlign:'left' }}>
+          {[
+            { ic:'📍', t:'Afficher votre position sur la carte' },
+            { ic:'🚕', t:'Trouver les conducteurs à proximité' },
+            { ic:'🗺️', t:'Calculer votre itinéraire' },
+            { ic:'🔒', t:'Position jamais partagée sans course' },
+          ].map((item, i) => (
+            <div key={i} style={{ display:'flex', gap:12, alignItems:'center', marginBottom: i<3?12:0 }}>
+              <span style={{ fontSize:20 }}>{item.ic}</span>
+              <span style={{ fontSize:13, opacity:.9 }}>{item.t}</span>
+            </div>
+          ))}
+        </div>
+
+        <div style={{ fontSize:12, opacity:.6, marginBottom:20, lineHeight:1.6, maxWidth:280 }}>
+          Allez dans <b style={{ color:'#22c55e' }}>Paramètres → Applications → LiviGo → Autorisations → Localisation</b> et activez-la.
+        </div>
+
+        <button
+          onClick={() => {
+            // Réessayer la demande GPS
+            setGpsLoading(true)
+            navigator.geolocation.getCurrentPosition(
+              (pos) => {
+                window._livigo_gps = { lat: pos.coords.latitude, lng: pos.coords.longitude }
+                setGpsLoading(false)
+                setGpsStep('app')
+              },
+              () => { setGpsLoading(false); setGpsStep('app') },
+              { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+            )
+          }}
+          style={{ width:'100%', maxWidth:300, padding:'15px 0', borderRadius:24, background:'#22c55e',
+            border:'none', color:'#fff', fontSize:15, fontWeight:800, cursor:'pointer', marginBottom:12 }}>
+          {gpsLoading ? 'Demande en cours…' : '📍 Réessayer la localisation'}
+        </button>
         <button onClick={() => setGpsStep('app')}
-          style={{ padding:'11px 28px', borderRadius:24, background:'transparent',
-            border:'1.5px solid rgba(255,255,255,.3)', color:'rgba(255,255,255,.7)', fontSize:13, cursor:'pointer' }}>
-          Ignorer et continuer
+          style={{ padding:'10px 24px', borderRadius:20, background:'transparent',
+            border:'1px solid rgba(255,255,255,.25)', color:'rgba(255,255,255,.6)', fontSize:12, cursor:'pointer' }}>
+          Continuer sans GPS
         </button>
       </div>
     )
