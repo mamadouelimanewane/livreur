@@ -582,15 +582,17 @@ function HomeTab({ onBookRide }) {
       setUserPos(arr)
       setPickupPos(arr)
       setGpsOk(true)
-      // Reverse geocoding pour afficher le nom de l'adresse
       const label = await reverseGeocode(lat, lng)
       if (mounted) setPickupLabel('📍 ' + label)
     }
 
-    // Position déjà capturée sur écran GPS
-    if (window._livigo_gps) {
-      applyPos(window._livigo_gps.lat, window._livigo_gps.lng)
-      return () => { mounted = false }
+    const startWatch = () => {
+      if (!navigator.geolocation || watchId !== null) return
+      watchId = navigator.geolocation.watchPosition(
+        (p) => applyPos(p.coords.latitude, p.coords.longitude),
+        () => {},
+        { enableHighAccuracy: false, maximumAge: 8000, timeout: 15000 }
+      )
     }
 
     if (!navigator.geolocation) {
@@ -599,23 +601,32 @@ function HomeTab({ onBookRide }) {
       return () => { mounted = false }
     }
 
-    // getCurrentPosition rapide d'abord
+    // Si position déjà capturée au lancement → l'appliquer ET démarrer watchPosition
+    if (window._livigo_gps) {
+      applyPos(window._livigo_gps.lat, window._livigo_gps.lng)
+      startWatch()  // continuer à suivre la position en temps réel
+      const unsub2 = onNetworkChange(setOnline)
+      return () => {
+        mounted = false
+        if (watchId !== null) navigator.geolocation.clearWatch(watchId)
+        unsub2?.()
+      }
+    }
+
+    // Sinon: tenter getCurrentPosition (timeout court)
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         applyPos(pos.coords.latitude, pos.coords.longitude)
-        // watchPosition pour mises à jour
-        if (mounted) {
-          watchId = navigator.geolocation.watchPosition(
-            (p) => applyPos(p.coords.latitude, p.coords.longitude),
-            () => {},
-            { enableHighAccuracy: false, maximumAge: 10000 }
-          )
-        }
+        startWatch()
       },
       () => {
         if (mounted) {
+          // GPS refusé/timeout → position par défaut mais continuer à surveiller
           setPickupPos(DAKAR)
           setPickupLabel('Sacré-Cœur, Dakar')
+          setGpsOk(false)
+          // Réessayer watchPosition — si l'utilisateur active GPS dans settings, ça marchera
+          startWatch()
         }
       },
       { enableHighAccuracy: false, timeout: 5000, maximumAge: 30000 }
@@ -690,7 +701,7 @@ function HomeTab({ onBookRide }) {
               {!online && <div style={{ background:'#fee2e2', borderRadius:20, padding:'5px 10px', fontSize:11, fontWeight:600, color:RED, display:'flex', alignItems:'center', gap:4 }}><FiWifiOff size={12} />Hors ligne</div>}
               <div style={{ background:'rgba(255,255,255,.95)', borderRadius:20, padding:'5px 10px', display:'flex', alignItems:'center', gap:5, fontSize:11, fontWeight:600 }}>
                 <div style={{ width:7, height:7, borderRadius:'50%', background: gpsOk ? ACCENT : ORANGE }} />
-                {gpsOk ? `${drivers.length} proches` : 'GPS désactivé'}
+                {gpsOk ? `${drivers.length} proches` : pickupLabel === 'Localisation...' ? '📍 Recherche...' : '📍 Position approx.'}
               </div>
             </div>
           </div>
@@ -724,11 +735,25 @@ function HomeTab({ onBookRide }) {
       <div style={{ background:'#fff', borderRadius:'24px 24px 0 0', padding:'14px 16px 12px', boxShadow:'0 -6px 24px rgba(0,0,0,.12)', marginTop:'-22px', position:'relative', zIndex:10 }}>
         <div style={{ width:40, height:4, background:'#e2e8f0', borderRadius:4, margin:'0 auto 12px' }} />
 
-        {/* Départ — position actuelle par défaut */}
-        <div style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 14px', background:BG, borderRadius:12, marginBottom:6, border:`1.5px solid ${gpsOk ? ACCENT : '#e2e8f0'}` }}>
-          <div style={{ width:9, height:9, borderRadius:'50%', background: gpsOk ? ACCENT : '#94a3b8', flexShrink:0 }} />
+        {/* Départ — cliquable pour modifier */}
+        <div
+          onClick={() => {
+            // Permettre de modifier le départ manuellement
+            const newPickup = prompt('Modifier le point de départ (laissez vide pour position GPS)')
+            if (newPickup && newPickup.trim()) {
+              setPickupLabel(newPickup.trim())
+              // Rechercher l'adresse
+              searchAddress(newPickup.trim()).then(results => {
+                if (results.length > 0) {
+                  setPickupPos([results[0].lat, results[0].lon])
+                }
+              })
+            }
+          }}
+          style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 14px', background:BG, borderRadius:12, marginBottom:6, border:`1.5px solid ${gpsOk ? ACCENT : '#e2e8f0'}`, cursor:'pointer' }}>
+          <div style={{ width:9, height:9, borderRadius:'50%', background: gpsOk ? ACCENT : ORANGE, flexShrink:0 }} />
           <span style={{ flex:1, fontSize:13, color: gpsOk ? DARK : '#94a3b8', fontWeight: gpsOk ? 600 : 400 }}>{pickupLabel}</span>
-          {gpsOk && <FiNavigation size={14} color={ACCENT} />}
+          {gpsOk ? <FiNavigation size={14} color={ACCENT} /> : <FiSearch size={14} color="#94a3b8" />}
         </div>
 
         {/* Destination — tap pour ouvrir recherche */}
@@ -1160,18 +1185,30 @@ export default function UserAppComplete() {
 
   if (gpsStep === 'gps_request') {
     const doRequestGPS = () => {
-      const safetyTimer = setTimeout(() => setGpsStep('app'), 8000)
-      if (navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(
-          (pos) => {
-            clearTimeout(safetyTimer)
-            window._livigo_gps = { lat: pos.coords.latitude, lng: pos.coords.longitude }
-            setGpsStep('app')
-          },
-          () => { clearTimeout(safetyTimer); setGpsStep('app') },
-          { enableHighAccuracy: false, timeout: 7000, maximumAge: 60000 }
-        )
-      } else { clearTimeout(safetyTimer); setGpsStep('app') }
+      if (!navigator.geolocation) { setGpsStep('app'); return }
+      const safetyTimer = setTimeout(() => setGpsStep('app'), 12000)
+      // Essai 1: getCurrentPosition
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          clearTimeout(safetyTimer)
+          window._livigo_gps = { lat: pos.coords.latitude, lng: pos.coords.longitude }
+          setGpsStep('app')
+        },
+        () => {
+          // Essai 2: watchPosition si getCurrentPosition échoue
+          const wid = navigator.geolocation.watchPosition(
+            (pos) => {
+              clearTimeout(safetyTimer)
+              navigator.geolocation.clearWatch(wid)
+              window._livigo_gps = { lat: pos.coords.latitude, lng: pos.coords.longitude }
+              setGpsStep('app')
+            },
+            () => { clearTimeout(safetyTimer); setGpsStep('app') },
+            { enableHighAccuracy: false, timeout: 8000, maximumAge: 0 }
+          )
+        },
+        { enableHighAccuracy: false, timeout: 5000, maximumAge: 0 }
+      )
     }
     return (
       <div style={{ minHeight:'100vh', background:'linear-gradient(160deg,#22c55e 0%,#16a34a 60%,#166534 100%)', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', padding:32, color:'#fff', textAlign:'center' }}>
