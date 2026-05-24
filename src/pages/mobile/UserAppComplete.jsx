@@ -1056,12 +1056,85 @@ function ProfileTab() {
 /* ── APP PRINCIPALE ── */
 export default function UserAppComplete() {
   const [tab, setTab]           = useState('home')
-  const [gpsStep, setGpsStep]   = useState('splash')
+  // 'asking' → demande GPS immédiate, 'splash' → splash screen, 'gps_request' → écran GPS manuel, 'app' → app
+  const [gpsStep, setGpsStep]   = useState('asking')
   const [online, setOnline]     = useState(isOnline())
 
   useEffect(() => onNetworkChange(setOnline), [])
 
+  // ── Demande GPS IMMÉDIATE au premier lancement ──────────────────
+  useEffect(() => {
+    if (gpsStep !== 'asking') return
+
+    if (!navigator.geolocation) {
+      // GPS non supporté → aller direct au splash
+      setGpsStep('splash')
+      return
+    }
+
+    // Demander la permission GPS dès l'ouverture (sans que l'utilisateur
+    // ait à cliquer — Android affiche la popup native immédiatement)
+    const safetyTimer = setTimeout(() => {
+      // Si pas de réponse après 10s → aller au splash quand même
+      setGpsStep('splash')
+    }, 10000)
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        clearTimeout(safetyTimer)
+        // Sauvegarder la position pour HomeTab
+        window._livigo_gps = { lat: pos.coords.latitude, lng: pos.coords.longitude }
+        // GPS accordé → aller directement à l'app (skip splash)
+        setGpsStep('app')
+      },
+      (err) => {
+        clearTimeout(safetyTimer)
+        if (err.code === 1) {
+          // Permission refusée → montrer splash puis écran GPS explicatif
+          setGpsStep('splash')
+        } else {
+          // Timeout ou erreur réseau → aller au splash
+          setGpsStep('splash')
+        }
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+    )
+  }, [gpsStep])
+
   const requestGPS = () => { setGpsStep('gps_request') }
+
+  // ── Écran de chargement pendant la demande GPS ──────────────────
+  if (gpsStep === 'asking') {
+    return (
+      <div style={{ minHeight:'100vh', background:'linear-gradient(160deg,#22c55e 0%,#16a34a 60%,#166534 100%)', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', color:'#fff', textAlign:'center', padding:32 }}>
+        <div style={{ width:90, height:90, borderRadius:'50%', background:'rgba(255,255,255,.15)', display:'flex', alignItems:'center', justifyContent:'center', marginBottom:24, border:'3px solid rgba(255,255,255,.4)' }}>
+          <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="10" r="3"/>
+            <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/>
+          </svg>
+        </div>
+        <h2 style={{ fontSize:22, fontWeight:900, margin:'0 0 10px' }}>LiviGo</h2>
+        <p style={{ fontSize:14, opacity:.9, lineHeight:1.7, maxWidth:260, margin:'0 auto 8px' }}>
+          Autorisation de localisation requise
+        </p>
+        <p style={{ fontSize:12, opacity:.7, lineHeight:1.6, maxWidth:260, margin:'0 auto' }}>
+          Veuillez accepter la demande d'accès à votre position qui vient d'apparaître
+        </p>
+        <div style={{ marginTop:24, display:'flex', alignItems:'center', gap:10 }}>
+          <div style={{ width:8, height:8, borderRadius:'50%', background:'#fff', animation:'gps-pulse 1.2s ease-in-out infinite' }} />
+          <div style={{ width:8, height:8, borderRadius:'50%', background:'rgba(255,255,255,.6)', animation:'gps-pulse 1.2s ease-in-out infinite .3s' }} />
+          <div style={{ width:8, height:8, borderRadius:'50%', background:'rgba(255,255,255,.3)', animation:'gps-pulse 1.2s ease-in-out infinite .6s' }} />
+        </div>
+        <style>{`@keyframes gps-pulse { 0%,100%{transform:scale(1);opacity:1} 50%{transform:scale(1.4);opacity:.5} }`}</style>
+        <button
+          onClick={() => setGpsStep('splash')}
+          style={{ marginTop:32, padding:'10px 28px', borderRadius:24, background:'transparent', border:'1.5px solid rgba(255,255,255,.4)', color:'rgba(255,255,255,.8)', fontSize:13, cursor:'pointer' }}
+        >
+          Continuer sans GPS
+        </button>
+      </div>
+    )
+  }
 
   if (gpsStep === 'splash') {
     return (
