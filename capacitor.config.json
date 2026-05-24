@@ -26,6 +26,12 @@
     "StatusBar": {
       "style": "DARK",
       "backgroundColor": "#1a1d2e"
+    },
+    "Geolocation": {
+      "permissions": [
+        "location",
+        "coarseLocation"
+      ]
     }
   }
 }

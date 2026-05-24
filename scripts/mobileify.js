@@ -88,27 +88,42 @@ writeFileSync(
 
 // Patch AndroidManifest.xml pour ajouter les permissions GPS
 function patchAndroidManifest() {
-  const paths = [
-    'android/app/src/main/AndroidManifest.xml',
-    'android/app/src/main/res/AndroidManifest.xml',
-  ]
-  const manifest = paths.find(p => existsSync(resolve(root, p)))
-  if (!manifest) return
-
-  let xml = readFileSync(resolve(root, manifest), 'utf8')
-  if (xml.includes('ACCESS_FINE_LOCATION')) {
-    console.log('GPS permissions already in AndroidManifest.xml')
+  const manifestPath = 'android/app/src/main/AndroidManifest.xml'
+  const fullPath = resolve(root, manifestPath)
+  
+  if (!existsSync(fullPath)) {
+    console.log('[GPS patch] AndroidManifest.xml not found yet (will be created by cap sync)')
     return
   }
+
+  let xml = readFileSync(fullPath, 'utf8')
+  
+  if (xml.includes('ACCESS_FINE_LOCATION')) {
+    console.log('[GPS patch] Permissions already present ✓')
+    return
+  }
+
+  // Injecter les permissions GPS
+  const PERMS = [
+    'android.permission.ACCESS_FINE_LOCATION',
+    'android.permission.ACCESS_COARSE_LOCATION', 
+    'android.permission.ACCESS_NETWORK_STATE',
+  ]
+  
+  const injection = PERMS.map(p => 
+    `    <uses-permission android:name="${p}" />`
+  ).join('\n')
+
   xml = xml.replace(
     '<uses-permission android:name="android.permission.INTERNET" />',
-    `<uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />`
+    `<uses-permission android:name="android.permission.INTERNET" />\n${injection}`
   )
-  writeFileSync(resolve(root, manifest), xml)
-  console.log('GPS permissions added to AndroidManifest.xml')
+  
+  writeFileSync(fullPath, xml)
+  console.log('[GPS patch] Permissions GPS injectées ✓')
+  console.log('  ACCESS_FINE_LOCATION')
+  console.log('  ACCESS_COARSE_LOCATION')
+  console.log('  ACCESS_NETWORK_STATE')
 }
 patchAndroidManifest()
 
