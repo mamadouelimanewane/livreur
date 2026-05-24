@@ -760,6 +760,8 @@ function HomeTab({ onBookRide }) {
             }
             setSelectingOn(null)
           } : null} />
+          {/* Overlay transparent sur la carte quand on n'est PAS en mode sélection
+              Empêche la carte de capturer les taps du panneau bas */}
           {pickupPos && <Marker position={pickupPos} icon={mkIcon(ACCENT, null)}><Popup>📍 Départ</Popup></Marker>}
           {destPos   && <Marker position={destPos}   icon={mkIcon(RED, null)}><Popup>🏁 Destination</Popup></Marker>}
           {route     && <Polyline positions={route.coords} color={ACCENT} weight={5} opacity={0.85} />}
@@ -831,10 +833,23 @@ function HomeTab({ onBookRide }) {
 
         {/* Curseur de sélection sur la carte */}
         {selectingOn && (
-          <div style={{ position:'absolute', top:'50%', left:'50%', transform:'translate(-50%,-50%)', zIndex:901, pointerEvents:'none' }}>
-            <div style={{ width:24, height:24, borderRadius:'50%', background: selectingOn === 'pickup' ? ACCENT : RED, border:'3px solid #fff', boxShadow:'0 2px 8px rgba(0,0,0,.4)', animation:'ping 1.5s ease-in-out infinite' }} />
+          <>
+            {/* Bandeau instruction en haut */}
+            <div style={{ position:'absolute', top:70, left:'50%', transform:'translateX(-50%)', zIndex:1000, background: selectingOn === 'pickup' ? ACCENT : RED, color:'#fff', padding:'10px 20px', borderRadius:24, fontWeight:700, fontSize:13, whiteSpace:'nowrap', boxShadow:'0 4px 16px rgba(0,0,0,.3)', pointerEvents:'none' }}>
+              {selectingOn === 'pickup' ? '📍 Tapez votre point de départ' : '🏁 Tapez votre destination'}
+            </div>
+            {/* Croix centrale */}
+            <div style={{ position:'absolute', top:'50%', left:'50%', transform:'translate(-50%,-50%)', zIndex:901, pointerEvents:'none' }}>
+              <div style={{ width:28, height:28, borderRadius:'50%', background: selectingOn === 'pickup' ? ACCENT : RED, border:'3px solid #fff', boxShadow:'0 2px 8px rgba(0,0,0,.4)', animation:'ping 1.5s ease-in-out infinite' }} />
+            </div>
             <style>{`@keyframes ping{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.4);opacity:.7}}`}</style>
-          </div>
+            {/* Bouton annuler */}
+            <button
+              onClick={() => setSelectingOn(null)}
+              style={{ position:'absolute', bottom:20, left:'50%', transform:'translateX(-50%)', zIndex:1000, padding:'10px 24px', background:'rgba(0,0,0,.7)', border:'none', borderRadius:24, color:'#fff', fontSize:13, fontWeight:600, cursor:'pointer' }}>
+              ✕ Annuler
+            </button>
+          </>
         )}
 
         {/* Bouton SOS */}
@@ -863,7 +878,11 @@ function HomeTab({ onBookRide }) {
           ✓ Confirmer — fermer la carte
         </button>
       )}
-      <div style={{ background:'#fff', borderRadius:'24px 24px 0 0', padding:'14px 16px 12px', boxShadow:'0 -6px 24px rgba(0,0,0,.12)', marginTop:'-22px', position:'relative', zIndex:10, display: mapFullscreen ? 'none' : 'block' }}>
+      <div
+        onTouchStart={e => e.stopPropagation()}
+        onTouchMove={e => e.stopPropagation()}
+        onTouchEnd={e => e.stopPropagation()}
+        style={{ background:'#fff', borderRadius:'24px 24px 0 0', padding:'14px 16px 12px', boxShadow:'0 -6px 24px rgba(0,0,0,.12)', marginTop:'-22px', position:'relative', zIndex:20, display: mapFullscreen ? 'none' : 'block' }}>
         <div style={{ width:40, height:4, background:'#e2e8f0', borderRadius:4, margin:'0 auto 12px' }} />
 
         {/* Départ — cliquable pour modifier */}
@@ -880,6 +899,7 @@ function HomeTab({ onBookRide }) {
         {/* Destination — tap pour ouvrir recherche */}
         <button
           onClick={() => setShowDestSearch(true)}
+          onTouchEnd={(e) => { e.preventDefault(); e.stopPropagation(); setShowDestSearch(true) }}
           style={{ width:'100%', display:'flex', alignItems:'center', gap:10, padding:'10px 14px', background: destPos ? BG : '#fff', borderRadius:12, marginBottom:12, border: destPos ? `1.5px solid ${RED}` : `1.5px dashed #cbd5e1`, cursor:'pointer', textAlign:'left' }}
         >
           <div style={{ width:9, height:9, borderRadius:'50%', background: destPos ? RED : '#cbd5e1', flexShrink:0 }} />
