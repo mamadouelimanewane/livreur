@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -813,23 +813,23 @@ function HomeTab({ onBookRide }) {
           <FiNavigation size={18} color={gpsOk ? ACCENT : ORANGE} />
         </button>
 
-        {/* Sélectionner départ sur carte */}
-        <button onClick={() => setSelectingOn(selectingOn === 'pickup' ? null : 'pickup')}
-          style={{ position:'absolute', left:16, bottom: mapFullscreen ? 16 : 195, zIndex:900, padding:'6px 12px', background: selectingOn === 'pickup' ? ACCENT : '#fff', border:'none', borderRadius:20, cursor:'pointer', display:'flex', alignItems:'center', gap:6, boxShadow:'0 2px 8px rgba(0,0,0,.2)' }}>
-          <div style={{ width:8, height:8, borderRadius:'50%', background: selectingOn === 'pickup' ? '#fff' : ACCENT }} />
-          <span style={{ fontSize:11, fontWeight:700, color: selectingOn === 'pickup' ? '#fff' : DARK }}>
-            {selectingOn === 'pickup' ? 'Tapez sur la carte' : 'Choisir départ'}
-          </span>
-        </button>
-
-        {/* Sélectionner arrivée sur carte */}
-        <button onClick={() => setSelectingOn(selectingOn === 'dest' ? null : 'dest')}
-          style={{ position:'absolute', left:16, bottom: mapFullscreen ? 56 : 245, zIndex:900, padding:'6px 12px', background: selectingOn === 'dest' ? RED : '#fff', border:'none', borderRadius:20, cursor:'pointer', display:'flex', alignItems:'center', gap:6, boxShadow:'0 2px 8px rgba(0,0,0,.2)' }}>
-          <div style={{ width:8, height:8, borderRadius:'50%', background: selectingOn === 'dest' ? '#fff' : RED }} />
-          <span style={{ fontSize:11, fontWeight:700, color: selectingOn === 'dest' ? '#fff' : DARK }}>
-            {selectingOn === 'dest' ? 'Tapez sur la carte' : 'Choisir arrivée'}
-          </span>
-        </button>
+        {/* Bouton compact "Épingler sur carte" — visible seulement si pas en mode sélection */}
+        {!selectingOn && !mapFullscreen && (
+          <div style={{ position:'absolute', left:12, bottom:205, zIndex:900, display:'flex', flexDirection:'column', gap:6 }}>
+            <button
+              onClick={() => setSelectingOn('pickup')}
+              title="Choisir le départ sur la carte"
+              style={{ width:36, height:36, background:'#fff', border:`2px solid ${ACCENT}`, borderRadius:'50%', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', boxShadow:'0 2px 8px rgba(0,0,0,.2)' }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill={ACCENT}><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>
+            </button>
+            <button
+              onClick={() => setSelectingOn('dest')}
+              title="Choisir la destination sur la carte"
+              style={{ width:36, height:36, background:'#fff', border:`2px solid ${RED}`, borderRadius:'50%', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', boxShadow:'0 2px 8px rgba(0,0,0,.2)' }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill={RED}><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>
+            </button>
+          </div>
+        )}
 
         {/* Curseur de sélection sur la carte */}
         {selectingOn && (
@@ -894,6 +894,14 @@ function HomeTab({ onBookRide }) {
             {gpsOk ? pickupLabel : 'Tapez votre adresse de départ'}
           </span>
           {gpsOk ? <FiNavigation size={14} color={ACCENT} /> : <FiSearch size={14} color="#94a3b8" />}
+          {/* Icône épingle pour choisir sur carte */}
+          <button
+            onClick={(e) => { e.stopPropagation(); setSelectingOn('pickup') }}
+            onTouchEnd={(e) => { e.preventDefault(); e.stopPropagation(); setSelectingOn('pickup') }}
+            title="Choisir sur la carte"
+            style={{ background:'transparent', border:'none', padding:2, cursor:'pointer', flexShrink:0 }}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill={ACCENT} opacity={0.6}><path d="M20.5 3l-.16.03L15 5.1 9 3 3.36 4.9c-.21.07-.36.25-.36.48V20.5c0 .28.22.5.5.5l.16-.03L9 18.9l6 2.1 5.64-1.9c.21-.07.36-.25.36-.48V3.5c0-.28-.22-.5-.5-.5zM15 19l-6-2.11V5l6 2.11V19z"/></svg>
+          </button>
         </div>
 
         {/* Destination — tap pour ouvrir recherche */}
@@ -907,6 +915,14 @@ function HomeTab({ onBookRide }) {
             {destPos ? destLabel : 'Où allez-vous ?'}
           </span>
           <FiSearch size={16} color={destPos ? RED : '#94a3b8'} />
+          {/* Icône épingle pour choisir sur carte */}
+          <button
+            onClick={(e) => { e.stopPropagation(); setSelectingOn('dest') }}
+            onTouchEnd={(e) => { e.preventDefault(); e.stopPropagation(); setSelectingOn('dest') }}
+            title="Choisir sur la carte"
+            style={{ background:'transparent', border:'none', padding:2, cursor:'pointer', flexShrink:0 }}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill={RED} opacity={0.6}><path d="M20.5 3l-.16.03L15 5.1 9 3 3.36 4.9c-.21.07-.36.25-.36.48V20.5c0 .28.22.5.5.5l.16-.03L9 18.9l6 2.1 5.64-1.9c.21-.07.36-.25.36-.48V3.5c0-.28-.22-.5-.5-.5zM15 19l-6-2.11V5l6 2.11V19z"/></svg>
+          </button>
         </button>
 
         {/* Badge Surge pricing */}
@@ -1610,7 +1626,7 @@ export default function UserAppComplete() {
   ]
 
   return (
-    <div style={{ maxWidth:480, margin:'0 auto', height:'100dvh', background:BG, display:'flex', flexDirection:'column', overflow:'hidden' }}>
+    <div style={{ maxWidth:480, margin:'0 auto', height:'100dvh', background:BG, display:'flex', flexDirection:'column', overflow:'hidden', position:'relative' }}>
       {!online && <div style={{ background:'#fee2e2', padding:'5px 16px', fontSize:11, fontWeight:600, color:RED, textAlign:'center', flexShrink:0, display:'flex', alignItems:'center', justifyContent:'center', gap:6 }}><FiWifiOff size={12} />Hors ligne</div>}
       <div style={{ flex:1, overflow:'hidden', position:'relative' }}>
         {tab==='home'     && <HomeTab onBookRide={() => setTab('activity')} />}
@@ -1625,6 +1641,91 @@ export default function UserAppComplete() {
           </button>
         ))}
       </nav>
+
+      {/* Bouton support LiviGo — draggable pour ne pas gêner */}
+      <DraggableFAB />
     </div>
+  )
+}
+
+/* ── BOUTON FAB DRAGGABLE ── */
+function DraggableFAB() {
+  const [pos, setPos]     = React.useState({ x: null, y: null })
+  const [dragging, setDragging] = React.useState(false)
+  const startRef  = React.useRef(null)
+  const posRef    = React.useRef({ x: 0, y: 0 })
+  const btnRef    = React.useRef(null)
+
+  const getDefault = () => {
+    const W = window.innerWidth  || 380
+    const H = window.innerHeight || 700
+    return { x: W - 72, y: H - 140 }
+  }
+
+  const [show, setShow] = React.useState(false)
+
+  const onTouchStart = (e) => {
+    const t = e.touches[0]
+    startRef.current = { x: t.clientX, y: t.clientY }
+    posRef.current = pos || getDefault()
+    setDragging(false)
+  }
+
+  const onTouchMove = (e) => {
+    if (!startRef.current) return
+    const t = e.touches[0]
+    const dx = t.clientX - startRef.current.x
+    const dy = t.clientY - startRef.current.y
+    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+      setDragging(true)
+      const W = window.innerWidth || 380
+      const H = window.innerHeight || 700
+      const newX = Math.max(8, Math.min(W - 64, posRef.current.x + dx))
+      const newY = Math.max(8, Math.min(H - 64, posRef.current.y + dy))
+      setPos({ x: newX, y: newY })
+    }
+    e.preventDefault()
+  }
+
+  const onTouchEnd = () => {
+    startRef.current = null
+    if (!dragging) setShow(s => !s)
+    setDragging(false)
+  }
+
+  const { x, y } = pos || getDefault()
+
+  return (
+    <>
+      <div
+        ref={btnRef}
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
+        style={{
+          position: 'fixed',
+          left: x, top: y,
+          width: 56, height: 56,
+          borderRadius: '50%',
+          background: 'linear-gradient(135deg,#22c55e,#16a34a)',
+          boxShadow: '0 4px 16px rgba(34,197,94,.5)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          zIndex: 9999,
+          cursor: 'grab',
+          userSelect: 'none',
+          touchAction: 'none',
+          transition: dragging ? 'none' : 'box-shadow .2s',
+        }}>
+        <span style={{ fontSize: 22 }}>🚕</span>
+        <span style={{ position:'absolute', top:0, right:0, width:16, height:16, background:'#fff', borderRadius:'50%', display:'flex', alignItems:'center', justifyContent:'center', fontSize:9, fontWeight:800, color:'#22c55e' }}>IA</span>
+      </div>
+      {show && !dragging && (
+        <div style={{ position:'fixed', left: x > (window.innerWidth/2) ? x - 200 : x + 60, top: Math.max(20, y - 60), width:200, background:'#fff', borderRadius:16, padding:'12px 14px', boxShadow:'0 8px 32px rgba(0,0,0,.2)', zIndex:9998 }}>
+          <div style={{ fontSize:13, fontWeight:700, color:'#1a1d2e', marginBottom:6 }}>🚕 LiviGo Support</div>
+          <div style={{ fontSize:11, color:'#64748b', lineHeight:1.5 }}>Besoin d'aide ? Appelez le +221 33 000 00 00</div>
+          <button onClick={() => setShow(false)} style={{ marginTop:8, width:'100%', padding:'7px', borderRadius:8, background:'#f1f5f9', border:'none', fontSize:11, cursor:'pointer' }}>Fermer</button>
+        </div>
+      )}
+    </>
   )
 }
