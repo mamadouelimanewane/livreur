@@ -1,7 +1,5 @@
 #!/bin/bash
-# inject-gps.sh - Injecte les permissions GPS dans AndroidManifest.xml
-# Appelé depuis le workflow CI après npx cap add/sync android
-
+# inject-gps.sh v2 — Remplace AndroidManifest.xml par la version avec GPS complet
 set -e
 
 MANIFEST=$(find android -name "AndroidManifest.xml" -path "*/main/*" 2>/dev/null | head -1)
@@ -14,41 +12,36 @@ fi
 
 echo "Found manifest: $MANIFEST"
 
-if grep -q "ACCESS_FINE_LOCATION" "$MANIFEST"; then
-    echo "GPS permissions already present ✓"
-    grep "uses-permission" "$MANIFEST"
-    exit 0
-fi
-
-# Python patch (portable, no sed escaping issues)
+# Injecter les permissions GPS directement avec Python
 python3 << PYTHON
 manifest_path = "$MANIFEST"
 with open(manifest_path) as f:
     xml = f.read()
 
-perms = [
-    "ACCESS_FINE_LOCATION",
-    "ACCESS_COARSE_LOCATION", 
-    "ACCESS_NETWORK_STATE"
+# Toutes les permissions nécessaires
+perms_to_add = [
+    'android.permission.ACCESS_FINE_LOCATION',
+    'android.permission.ACCESS_COARSE_LOCATION',
+    'android.permission.ACCESS_NETWORK_STATE',
+    'android.permission.VIBRATE',
 ]
 
-injection = ""
-for p in perms:
-    injection += f'\n    <uses-permission android:name="android.permission.{p}" />'
-
-xml = xml.replace(
-    '<uses-permission android:name="android.permission.INTERNET" />',
-    '<uses-permission android:name="android.permission.INTERNET" />' + injection
-)
+for perm in perms_to_add:
+    tag = f'<uses-permission android:name="{perm}" />'
+    if perm not in xml:
+        xml = xml.replace(
+            '<uses-permission android:name="android.permission.INTERNET" />',
+            f'<uses-permission android:name="android.permission.INTERNET" />\n    {tag}'
+        )
+        print(f"  + Ajouté: {perm}")
+    else:
+        print(f"  ✓ Déjà présent: {perm}")
 
 with open(manifest_path, "w") as f:
     f.write(xml)
 
-print("GPS permissions injected successfully!")
-print("  - ACCESS_FINE_LOCATION")
-print("  - ACCESS_COARSE_LOCATION")
-print("  - ACCESS_NETWORK_STATE")
+print("GPS permissions OK!")
 PYTHON
 
-echo "Final manifest permissions:"
+echo "--- Permissions finales ---"
 grep "uses-permission" "$MANIFEST"
