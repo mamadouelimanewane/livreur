@@ -11,9 +11,9 @@
     "preview": "vite preview",
     "expo:user": "set APP_TARGET=user&& npx expo start",
     "expo:driver": "set APP_TARGET=driver&& npx expo start",
-    "mobile:user": "node scripts/mobileify.js user && vite build && npx cap sync android && node scripts/cap-post-sync.mjs",
-    "mobile:driver": "node scripts/mobileify.js driver && vite build && npx cap sync android && node scripts/cap-post-sync.mjs",
-    "cap:sync": "npx cap sync android && node scripts/cap-post-sync.mjs",
+    "mobile:user": "node scripts/mobileify.js user && vite build && npx cap sync android && bash android-manifest-patch/inject-gps-permissions.sh && node scripts/cap-post-sync.mjs",
+    "mobile:driver": "node scripts/mobileify.js driver && vite build && npx cap sync android && bash android-manifest-patch/inject-gps-permissions.sh && node scripts/cap-post-sync.mjs",
+    "cap:sync": "npx cap sync android && bash android-manifest-patch/inject-gps-permissions.sh && node scripts/cap-post-sync.mjs",
     "cap:open": "npx cap open android",
     "eas:user": "set APP_TARGET=user&& eas build --profile user-apk --platform android",
     "eas:driver": "set APP_TARGET=driver&& eas build --profile driver-apk --platform android",
@@ -21,7 +21,8 @@
     "icons": "node scripts/generate-icons.js",
     "cap:post-sync": "node scripts/cap-post-sync.mjs",
     "postinstall": "echo \"Dependencies installed\"",
-    "cap:prepare": "node scripts/cap-post-sync.mjs"
+    "cap:prepare": "node scripts/cap-post-sync.mjs",
+    "android:patch-gps": "bash android-manifest-patch/inject-gps-permissions.sh"
   },
   "dependencies": {
     "@capacitor/android": "^8.2.0",
