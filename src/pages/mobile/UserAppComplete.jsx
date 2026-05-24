@@ -617,7 +617,8 @@ function HomeTab({ onBookRide }) {
       setUserPos(arr)
       setPickupPos(arr)
       setGpsOk(true)
-      window._livigo_gps = { lat, lng }
+      window._livigo_gps_fresh = null  // position consommée
+      window._livigo_gps = { lat, lng }  // garder aussi pour compatibilité
       // Reverse geocoding pour afficher l'adresse réelle
       setPickupLabel('📍 Position actuelle')
       try {
@@ -635,9 +636,10 @@ function HomeTab({ onBookRide }) {
       return () => { mounted = false }
     }
 
-    // Si position déjà obtenue à l'écran de démarrage, l'appliquer immédiatement
-    if (window._livigo_gps) {
-      applyPos(window._livigo_gps.lat, window._livigo_gps.lng)
+    // Position fraîche capturée sur l'écran d'accueil (_fresh = garantie récente)
+    if (window._livigo_gps_fresh) {
+      applyPos(window._livigo_gps_fresh.lat, window._livigo_gps_fresh.lng)
+      window._livigo_gps_fresh = null  // consommer une seule fois
     } else {
       setPickupLabel('📍 Localisation en cours...')
     }
@@ -697,13 +699,23 @@ function HomeTab({ onBookRide }) {
   const handlePickupSelect = (result) => {
     setShowPickupSearch(false)
     if (!result) return
-    // Bouton "Ma position actuelle"
+    // Bouton "Ma position actuelle" → nouvelle requête GPS fraîche
     if (result.useGPS) {
-      if (window._livigo_gps) {
-        setPickupPos([window._livigo_gps.lat, window._livigo_gps.lng])
-        setPickupLabel('📍 Position actuelle')
-        setGpsOk(true)
-      }
+      setPickupLabel('📍 Localisation...')
+      navigator.geolocation?.getCurrentPosition(
+        async (pos) => {
+          const arr = [pos.coords.latitude, pos.coords.longitude]
+          setPickupPos(arr)
+          setUserPos(arr)
+          setGpsOk(true)
+          try {
+            const label = await reverseGeocode(pos.coords.latitude, pos.coords.longitude)
+            setPickupLabel('📍 ' + (label || 'Position actuelle'))
+          } catch { setPickupLabel('📍 Position actuelle') }
+        },
+        () => { setPickupLabel('📍 GPS indisponible') },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
+      )
       return
     }
     setPickupLabel('📍 ' + result.label)
@@ -1333,7 +1345,9 @@ export default function UserAppComplete() {
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         clearTimeout(timer)
-        window._livigo_gps = { lat: pos.coords.latitude, lng: pos.coords.longitude }
+        // Stocker comme position FRAICHE (pas de cache — utilisée une seule fois dans HomeTab)
+        window._livigo_gps_fresh = { lat: pos.coords.latitude, lng: pos.coords.longitude }
+        window._livigo_gps = null  // vider l'ancien cache
         setGpsLoading(false)
         setGpsStep('app')  // → seulement APRÈS autorisation
       },
@@ -1547,7 +1561,8 @@ export default function UserAppComplete() {
             setGpsLoading(true)
             navigator.geolocation.getCurrentPosition(
               (pos) => {
-                window._livigo_gps = { lat: pos.coords.latitude, lng: pos.coords.longitude }
+                window._livigo_gps_fresh = { lat: pos.coords.latitude, lng: pos.coords.longitude }
+                window._livigo_gps = null
                 setGpsLoading(false)
                 setGpsStep('app')
               },
