@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { FiHome, FiMapPin, FiDollarSign, FiUser, FiCheckCircle, FiXCircle, FiToggleLeft, FiToggleRight, FiTruck, FiPhone, FiStar, FiFileText, FiAlertCircle, FiCamera } from 'react-icons/fi'
 import { MdOutlineLocalTaxi } from 'react-icons/md'
-import DriverAppEnhanced from './DriverAppEnhanced'
+import DriverAppComplete from './DriverAppComplete'
 import {
   getMobileDriverEarnings,
   getMobileDriverHomeContent,
@@ -580,5 +580,5 @@ export default function MobileDriverApp() {
     return <DriverSplashScreen onComplete={() => setShowSplash(false)} />
   }
 
-  return <DriverAppEnhanced />
+  return <DriverAppComplete />
 }

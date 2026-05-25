@@ -1650,80 +1650,110 @@ export default function UserAppComplete() {
 
 /* ── BOUTON FAB DRAGGABLE ── */
 function DraggableFAB() {
-  const [pos, setPos]     = React.useState({ x: null, y: null })
+  const [pos, setPos]         = React.useState(null)
   const [dragging, setDragging] = React.useState(false)
+  const [show, setShow]       = React.useState(false)
   const startRef  = React.useRef(null)
-  const posRef    = React.useRef({ x: 0, y: 0 })
+  const posRef    = React.useRef(null)
   const btnRef    = React.useRef(null)
+  const movedRef  = React.useRef(false)
 
-  const getDefault = () => {
-    const W = window.innerWidth  || 380
-    const H = window.innerHeight || 700
-    return { x: W - 72, y: H - 140 }
-  }
+  const getDefault = () => ({
+    x: (window.innerWidth  || 380) - 72,
+    y: (window.innerHeight || 700) - 140
+  })
 
-  const [show, setShow] = React.useState(false)
+  // Enregistrer le listener touch avec passive:false pour pouvoir faire preventDefault
+  React.useEffect(() => {
+    const el = btnRef.current
+    if (!el) return
+
+    const onTouchMove = (e) => {
+      if (!startRef.current) return
+      const t = e.touches[0]
+      const dx = t.clientX - startRef.current.x
+      const dy = t.clientY - startRef.current.y
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+        movedRef.current = true
+        setDragging(true)
+        const W = window.innerWidth  || 380
+        const H = window.innerHeight || 700
+        const base = posRef.current || getDefault()
+        setPos({
+          x: Math.max(8, Math.min(W - 64, base.x + dx)),
+          y: Math.max(8, Math.min(H - 64, base.y + dy))
+        })
+      }
+      e.preventDefault() // Fonctionne seulement avec passive:false
+    }
+
+    // passive:false requis pour que preventDefault marche sur Android
+    el.addEventListener('touchmove', onTouchMove, { passive: false })
+    return () => el.removeEventListener('touchmove', onTouchMove)
+  }, [])
 
   const onTouchStart = (e) => {
     const t = e.touches[0]
     startRef.current = { x: t.clientX, y: t.clientY }
     posRef.current = pos || getDefault()
+    movedRef.current = false
     setDragging(false)
-  }
-
-  const onTouchMove = (e) => {
-    if (!startRef.current) return
-    const t = e.touches[0]
-    const dx = t.clientX - startRef.current.x
-    const dy = t.clientY - startRef.current.y
-    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
-      setDragging(true)
-      const W = window.innerWidth || 380
-      const H = window.innerHeight || 700
-      const newX = Math.max(8, Math.min(W - 64, posRef.current.x + dx))
-      const newY = Math.max(8, Math.min(H - 64, posRef.current.y + dy))
-      setPos({ x: newX, y: newY })
-    }
-    e.preventDefault()
   }
 
   const onTouchEnd = () => {
     startRef.current = null
-    if (!dragging) setShow(s => !s)
-    setDragging(false)
+    if (!movedRef.current) setShow(s => !s) // Tap = toggle popup
+    setTimeout(() => setDragging(false), 50)
+    movedRef.current = false
   }
 
   const { x, y } = pos || getDefault()
+  const leftSide = x > (window.innerWidth || 380) / 2
 
   return (
     <>
       <div
         ref={btnRef}
         onTouchStart={onTouchStart}
-        onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
         style={{
-          position: 'fixed',
-          left: x, top: y,
-          width: 56, height: 56,
-          borderRadius: '50%',
+          position: 'fixed', left: x, top: y,
+          width: 56, height: 56, borderRadius: '50%',
           background: 'linear-gradient(135deg,#22c55e,#16a34a)',
-          boxShadow: '0 4px 16px rgba(34,197,94,.5)',
+          boxShadow: dragging ? '0 8px 28px rgba(34,197,94,.7)' : '0 4px 16px rgba(34,197,94,.5)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 9999,
-          cursor: 'grab',
-          userSelect: 'none',
-          touchAction: 'none',
-          transition: dragging ? 'none' : 'box-shadow .2s',
+          zIndex: 9999, cursor: dragging ? 'grabbing' : 'grab',
+          userSelect: 'none', touchAction: 'none',
+          transform: dragging ? 'scale(1.1)' : 'scale(1)',
+          transition: dragging ? 'box-shadow .1s, transform .1s' : 'box-shadow .2s, transform .2s',
         }}>
-        <span style={{ fontSize: 22 }}>🚕</span>
-        <span style={{ position:'absolute', top:0, right:0, width:16, height:16, background:'#fff', borderRadius:'50%', display:'flex', alignItems:'center', justifyContent:'center', fontSize:9, fontWeight:800, color:'#22c55e' }}>IA</span>
+        <span style={{ fontSize: 22, pointerEvents:'none' }}>🚕</span>
+        <span style={{ position:'absolute', top:0, right:0, width:16, height:16, background:'#fff',
+          borderRadius:'50%', display:'flex', alignItems:'center', justifyContent:'center',
+          fontSize:9, fontWeight:800, color:'#22c55e', pointerEvents:'none' }}>IA</span>
       </div>
       {show && !dragging && (
-        <div style={{ position:'fixed', left: x > (window.innerWidth/2) ? x - 200 : x + 60, top: Math.max(20, y - 60), width:200, background:'#fff', borderRadius:16, padding:'12px 14px', boxShadow:'0 8px 32px rgba(0,0,0,.2)', zIndex:9998 }}>
-          <div style={{ fontSize:13, fontWeight:700, color:'#1a1d2e', marginBottom:6 }}>🚕 LiviGo Support</div>
-          <div style={{ fontSize:11, color:'#64748b', lineHeight:1.5 }}>Besoin d'aide ? Appelez le +221 33 000 00 00</div>
-          <button onClick={() => setShow(false)} style={{ marginTop:8, width:'100%', padding:'7px', borderRadius:8, background:'#f1f5f9', border:'none', fontSize:11, cursor:'pointer' }}>Fermer</button>
+        <div style={{ position:'fixed',
+          left: leftSide ? x - 210 : x + 62,
+          top: Math.max(10, Math.min(y - 20, (window.innerHeight||700) - 160)),
+          width: 205, background:'#fff', borderRadius:18, padding:'14px 16px',
+          boxShadow:'0 8px 32px rgba(0,0,0,.22)', zIndex:9998,
+          border:'1px solid #e2e8f0' }}>
+          <div style={{ fontSize:14, fontWeight:800, color:'#1a1d2e', marginBottom:4 }}>🚕 LiviGo Support</div>
+          <div style={{ fontSize:12, color:'#64748b', lineHeight:1.6, marginBottom:10 }}>
+            Besoin d'aide ? Notre équipe est disponible 24h/24.
+          </div>
+          <a href="tel:+221330000000"
+            style={{ display:'block', padding:'8px', borderRadius:10, background:'#f0fdf4',
+              color:'#16a34a', fontWeight:700, fontSize:12, textAlign:'center',
+              textDecoration:'none', marginBottom:6 }}>
+            📞 +221 33 000 00 00
+          </a>
+          <button onClick={() => setShow(false)}
+            style={{ width:'100%', padding:'7px', borderRadius:8, background:'#f1f5f9',
+              border:'none', fontSize:11, cursor:'pointer', color:'#64748b' }}>
+            Fermer
+          </button>
         </div>
       )}
     </>
