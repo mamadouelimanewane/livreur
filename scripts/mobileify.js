@@ -127,6 +127,28 @@ function patchAndroidManifest() {
 }
 patchAndroidManifest()
 
+// Patch build.gradle pour l'applicationId correct
+function patchBuildGradle() {
+  const gradlePath = resolve(root, 'android/app/build.gradle')
+  if (!existsSync(gradlePath)) {
+    console.log('[Gradle patch] build.gradle not found yet')
+    return
+  }
+  let gradle = readFileSync(gradlePath, 'utf8')
+  // Remplacer applicationId et namespace par le bon appId
+  gradle = gradle.replace(
+    /namespace\s*=\s*"[^"]+"/,
+    `namespace = "${cfg.appId}"`
+  )
+  gradle = gradle.replace(
+    /applicationId\s+"[^"]+"/,
+    `applicationId "${cfg.appId}"`
+  )
+  writeFileSync(gradlePath, gradle)
+  console.log(`[Gradle patch] applicationId = ${cfg.appId} ✓`)
+}
+patchBuildGradle()
+
 console.log(`Configured for: ${cfg.appName} (${cfg.appId})`)
 console.log(`   Target: ${target} | Route: ${cfg.server}`)
 console.log('')
