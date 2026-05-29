@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+# Android signing - NEVER commit these
+android-release.keystore
+*.jks
+*.keystore
+keystore.base64.txt
+android/app/keystore/
