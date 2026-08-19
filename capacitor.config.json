@@ -1,9 +1,19 @@
 {
-  "appId": "com.sur.driver",
-  "appName": "LiviGo Conducteur",
+  "appId": "com.sur.user",
+  "appName": "LiviGo Utilisateur",
   "webDir": "dist",
   "server": {
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "allowNavigation": [
+      "*.openstreetmap.org",
+      "nominatim.openstreetmap.org",
+      "router.project-osrm.org",
+      "*.tile.openstreetmap.org"
+    ]
+  },
+  "android": {
+    "allowMixedContent": true,
+    "captureInput": true
   },
   "plugins": {
     "SplashScreen": {

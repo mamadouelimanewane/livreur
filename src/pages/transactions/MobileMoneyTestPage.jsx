@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { FiSmartphone, FiDollarSign, FiRefreshCw, FiCheckCircle, FiAlertCircle, FiCopy } from 'react-icons/fi'
 import PageLayout from '../../components/PageLayout'
 import {
@@ -37,17 +37,17 @@ export default function MobileMoneyTestPage() {
     }
   }, [phoneNumber])
 
-  // Charger le solde et l'historique
-  useEffect(() => {
-    loadWalletData()
-  }, [])
-
-  const loadWalletData = async () => {
+  const loadWalletData = useCallback(async () => {
     const balance = await getWalletBalance('USR-001')
     setWalletBalance(balance)
     const history = await getTransactionHistory('USR-001')
     setTransactions(history)
-  }
+  }, [])
+
+  // Charger le solde et l'historique
+  useEffect(() => {
+    loadWalletData()
+  }, [loadWalletData])
 
   // Simulation de paiement
   const handlePayment = async () => {

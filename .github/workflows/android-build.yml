@@ -118,6 +118,7 @@ jobs:
           else
             npx cap add android
           fi
+          bash scripts/inject-gps.sh || true
 
       - name: Validate release signing secrets
         if: ${{ github.event.inputs.build_type == 'release' }}

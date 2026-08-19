@@ -68,6 +68,6 @@ export async function login(credentials) {
 }
 
 export async function logout() {
-  try { await supabase.auth.signOut() } catch {}
+  try { await supabase.auth.signOut() } catch (_err) { /* signout best-effort */ }
   localStorage.removeItem(STORAGE_KEY)
 }

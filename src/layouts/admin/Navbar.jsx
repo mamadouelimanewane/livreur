@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   FiChevronDown, FiBell, FiLogOut,
@@ -186,10 +186,16 @@ export default function Navbar() {
   // Chargement des notifications
   useEffect(() => {
     let mounted = true
-    setNotifLoading(true)
-    getAdminNotifications()
-      .then(data => { if (mounted) setNotifications(data) })
-      .finally(() => { if (mounted) setNotifLoading(false) })
+    const fetchNotifications = async () => {
+      if (mounted) setNotifLoading(true)
+      try {
+        const data = await getAdminNotifications()
+        if (mounted) setNotifications(data)
+      } finally {
+        if (mounted) setNotifLoading(false)
+      }
+    }
+    fetchNotifications()
 
     const cleanup = subscribeToAdminAlerts((newNotif) => {
       setNotifications(prev => [newNotif, ...prev].slice(0, 10))

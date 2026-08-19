@@ -240,10 +240,11 @@ class LiviStarsService {
         return driverStats.daysWithHighRating || 0
       case 'early_bird_special':
         return driverStats.earlyRidesThisMonth || 0
-      case 'eco_month':
+      case 'eco_month': {
         const total = driverStats.ridesThisMonth || 1
         const eco = driverStats.ecoRidesThisMonth || 0
         return Math.round((eco / total) * 100)
+      }
       default:
         return 0
     }
