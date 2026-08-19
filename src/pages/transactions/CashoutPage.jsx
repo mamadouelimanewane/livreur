@@ -1,13 +1,7 @@
+import { useEffect, useState } from 'react'
 import { FiDollarSign, FiDownload, FiCheck, FiX, FiEye } from 'react-icons/fi'
 import { PageHeader, Btn, FilterBar, Select, TextInput, Badge } from '../../components/PageLayout'
-
-const cashouts = [
-  { id: 'CO-001', driver: 'Oumar Sall', phone: '+221 77 100 22 33', amount: '15 000 FCFA', method: 'Wave', account: '+221 77 100 22 33', balance: '18 500 FCFA', requestDate: '15/03/2024', status: 'En attente' },
-  { id: 'CO-002', driver: 'Ibrahima Ba', phone: '+221 70 300 44 55', amount: '25 000 FCFA', method: 'Orange Money', account: '+221 70 300 44 55', balance: '28 000 FCFA', requestDate: '14/03/2024', status: 'Approuvé' },
-  { id: 'CO-003', driver: 'Abdoulaye Mbaye', phone: '+221 76 500 66 77', amount: '10 000 FCFA', method: 'Wave', account: '+221 76 500 66 77', balance: '12 000 FCFA', requestDate: '14/03/2024', status: 'Payé' },
-  { id: 'CO-004', driver: 'Cheikh Fall', phone: '+221 76 200 33 44', amount: '8 000 FCFA', method: 'Virement bancaire', account: 'SN20 ...4521', balance: '10 200 FCFA', requestDate: '13/03/2024', status: 'Rejeté' },
-  { id: 'CO-005', driver: 'Seydou Diop', phone: '+221 77 400 55 66', amount: '5 000 FCFA', method: 'Wave', account: '+221 77 400 55 66', balance: '5 600 FCFA', requestDate: '13/03/2024', status: 'En attente' },
-]
+import { getCashoutRequests, updateCashoutStatus } from '../../services/api/cashoutService'
 
 const statusStyle = {
   'En attente': { color: '#ffb64d', bg: '#fff8ee' },
@@ -17,6 +11,78 @@ const statusStyle = {
 }
 
 export default function CashoutPage() {
+  const [cashouts, setCashouts] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [status, setStatus] = useState('Tous statuts')
+  const [method, setMethod] = useState('Tous moyens')
+  const [search, setSearch] = useState('')
+
+  const loadData = async () => {
+    try {
+      setLoading(true)
+      const data = await getCashoutRequests()
+      setCashouts(data)
+    } catch (err) {
+      setError('Impossible de charger les demandes de retrait.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadData()
+  }, [])
+
+  const handleApprove = async (id) => {
+    if (window.confirm("Approuver cette demande de retrait ?")) {
+      try {
+        await updateCashoutStatus(id, 'Approuvé', 'Approuvé par admin')
+        loadData()
+      } catch (err) {
+        alert("Erreur: " + err.message)
+      }
+    }
+  }
+
+  const handlePay = async (id) => {
+    if (window.confirm("Marquer cette demande comme payée ?")) {
+      try {
+        await updateCashoutStatus(id, 'Payé', 'Payé par admin')
+        loadData()
+      } catch (err) {
+        alert("Erreur: " + err.message)
+      }
+    }
+  }
+
+  const handleReject = async (id) => {
+    const reason = window.prompt("Raison du rejet:")
+    if (reason !== null) {
+      try {
+        await updateCashoutStatus(id, 'Rejeté', reason || 'Rejeté par admin')
+        loadData()
+      } catch (err) {
+        alert("Erreur: " + err.message)
+      }
+    }
+  }
+
+  const sumAmount = (list) => {
+    const total = list.reduce((sum, c) => {
+      const amt = parseFloat(String(c.amount).replace(/[^0-9]/g, '')) || 0
+      return sum + amt
+    }, 0)
+    return `${total.toLocaleString('fr-FR')} FCFA`
+  }
+
+  const filtered = cashouts.filter(c => {
+    if (status !== 'Tous statuts' && c.status !== status) return false
+    if (method !== 'Tous moyens' && c.method !== method) return false
+    if (search && !c.driver.toLowerCase().includes(search.toLowerCase())) return false
+    return true
+  })
+
   return (
     <div>
       <PageHeader title="Demandes de retrait — Conducteur" icon={<FiDollarSign />}>
@@ -26,10 +92,10 @@ export default function CashoutPage() {
       {/* Stats */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 16 }}>
         {[
-          { label: 'En attente', count: cashouts.filter(c => c.status === 'En attente').length, color: '#ffb64d', total: '20 000 FCFA' },
-          { label: 'Approuvés', count: cashouts.filter(c => c.status === 'Approuvé').length, color: '#4680ff', total: '25 000 FCFA' },
-          { label: 'Payés', count: cashouts.filter(c => c.status === 'Payé').length, color: '#2ed8a3', total: '10 000 FCFA' },
-          { label: 'Rejetés', count: cashouts.filter(c => c.status === 'Rejeté').length, color: '#ff5370', total: '8 000 FCFA' },
+          { label: 'En attente', count: cashouts.filter(c => c.status === 'En attente').length, color: '#ffb64d', total: sumAmount(cashouts.filter(c => c.status === 'En attente')) },
+          { label: 'Approuvés', count: cashouts.filter(c => c.status === 'Approuvé').length, color: '#4680ff', total: sumAmount(cashouts.filter(c => c.status === 'Approuvé')) },
+          { label: 'Payés', count: cashouts.filter(c => c.status === 'Payé').length, color: '#2ed8a3', total: sumAmount(cashouts.filter(c => c.status === 'Payé')) },
+          { label: 'Rejetés', count: cashouts.filter(c => c.status === 'Rejeté').length, color: '#ff5370', total: sumAmount(cashouts.filter(c => c.status === 'Rejeté')) },
         ].map((s, i) => (
           <div key={i} style={{ background: '#fff', borderRadius: 8, padding: '12px 16px', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -46,11 +112,11 @@ export default function CashoutPage() {
       </div>
 
       <FilterBar>
-        <Select value="Tous statuts" onChange={() => {}} options={['Tous statuts', 'En attente', 'Approuvé', 'Payé', 'Rejeté']} />
-        <Select value="Tous moyens" onChange={() => {}} options={['Tous moyens', 'Wave', 'Orange Money', 'Virement bancaire']} />
-        <TextInput placeholder="Rechercher un conducteur..." value="" onChange={() => {}} />
-        <Btn color="#4680ff">Rechercher</Btn>
-        <Btn outline color="#6c757d">Réinitialiser</Btn>
+        <Select value={status} onChange={e => setStatus(e.target.value)} options={['Tous statuts', 'En attente', 'Approuvé', 'Payé', 'Rejeté']} />
+        <Select value={method} onChange={e => setMethod(e.target.value)} options={['Tous moyens', 'Wave', 'Orange Money', 'Virement bancaire']} />
+        <TextInput placeholder="Rechercher un conducteur..." value={search} onChange={e => setSearch(e.target.value)} />
+        <Btn color="#4680ff" onClick={loadData}>Actualiser</Btn>
+        <Btn outline color="#6c757d" onClick={() => { setStatus('Tous statuts'); setMethod('Tous moyens'); setSearch('') }}>Réinitialiser</Btn>
       </FilterBar>
 
       <div style={{ background: '#fff', borderRadius: 8, boxShadow: '0 1px 3px rgba(0,0,0,0.1)', overflow: 'hidden' }}>
@@ -64,7 +130,13 @@ export default function CashoutPage() {
               </tr>
             </thead>
             <tbody>
-              {cashouts.map((c, i) => (
+              {loading ? (
+                <tr><td colSpan={10} style={{ padding: 30, textAlign: 'center', color: '#a0aec0', fontSize: 13 }}>Chargement des demandes de retrait...</td></tr>
+              ) : error ? (
+                <tr><td colSpan={10} style={{ padding: 30, textAlign: 'center', color: '#c53030', fontSize: 13 }}>{error}</td></tr>
+              ) : filtered.length === 0 ? (
+                <tr><td colSpan={10} style={{ padding: 30, textAlign: 'center', color: '#a0aec0', fontSize: 13 }}>Aucune demande disponible</td></tr>
+              ) : filtered.map((c, i) => (
                 <tr key={c.id} style={{ borderBottom: '1px solid #f7f9fb' }}
                   onMouseEnter={e => e.currentTarget.style.background = '#fafbff'}
                   onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
@@ -81,16 +153,19 @@ export default function CashoutPage() {
                   <td style={{ padding: '10px 14px', fontSize: 12, color: '#718096' }}>{c.account}</td>
                   <td style={{ padding: '10px 14px', fontSize: 12, color: '#718096', whiteSpace: 'nowrap' }}>{c.requestDate}</td>
                   <td style={{ padding: '10px 14px' }}>
-                    <Badge color={statusStyle[c.status].color} bg={statusStyle[c.status].bg}>{c.status}</Badge>
+                    <Badge color={statusStyle[c.status]?.color || '#718096'} bg={statusStyle[c.status]?.bg || '#f7f9fb'}>{c.status}</Badge>
                   </td>
                   <td style={{ padding: '10px 14px' }}>
-                    <div style={{ display: 'flex', gap: 5 }}>
+                    <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
                       <button style={{ padding: '4px 8px', background: '#4680ff', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer' }}><FiEye size={12} /></button>
                       {c.status === 'En attente' && (
                         <>
-                          <button style={{ padding: '4px 8px', background: '#2ed8a3', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer' }}><FiCheck size={12} /></button>
-                          <button style={{ padding: '4px 8px', background: '#ff5370', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer' }}><FiX size={12} /></button>
+                          <button onClick={() => handleApprove(c.id)} title="Approuver" style={{ padding: '4px 8px', background: '#4680ff', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer' }}><FiCheck size={12} /></button>
+                          <button onClick={() => handleReject(c.id)} title="Rejeter" style={{ padding: '4px 8px', background: '#ff5370', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer' }}><FiX size={12} /></button>
                         </>
+                      )}
+                      {c.status === 'Approuvé' && (
+                        <button onClick={() => handlePay(c.id)} title="Marquer comme payé" style={{ padding: '4px 8px', background: '#2ed8a3', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 11 }}><FiCheck size={12} /> Payer</button>
                       )}
                     </div>
                   </td>
@@ -100,7 +175,7 @@ export default function CashoutPage() {
           </table>
         </div>
         <div style={{ padding: '10px 14px', borderTop: '1px solid #edf2f7', fontSize: 12, color: '#718096' }}>
-          Affichage de {cashouts.length} demandes
+          Affichage de {filtered.length} demandes
         </div>
       </div>
     </div>

@@ -3,7 +3,7 @@ const webDevUrl = process.env.APP_WEB_DEV_URL || 'http://10.0.2.2:5173'
 
 const configs = {
   user: {
-    name: 'LiviGo Utilisateur',
+    name: 'LiViGo Utilisateur',
     slug: 'sur-user',
     bundleId: 'com.sur.user',
     icon: './assets/icon-user.png',
@@ -12,7 +12,7 @@ const configs = {
     },
   },
   driver: {
-    name: 'LiviGo Conducteur',
+    name: 'LiViGo Conducteur',
     slug: 'sur-driver',
     bundleId: 'com.sur.driver',
     icon: './assets/icon-driver.png',
@@ -21,7 +21,7 @@ const configs = {
     },
   },
   admin: {
-    name: 'LiviGo Admin',
+    name: 'LiViGo Admin',
     slug: 'sur-admin',
     bundleId: 'com.sur.admin',
     icon: './assets/adaptive-icon.png',
@@ -64,7 +64,7 @@ export default {
       mobileRoute,
       webDevUrl,
       eas: {
-        projectId: '9797d8ea-a369-4fc2-a3ea-761cc6970ea6',
+        projectId: target === 'driver' ? '65ea4364-9a32-4dc5-834f-d4969d66b8c7' : '9797d8ea-a369-4fc2-a3ea-761cc6970ea6',
       },
     },
   },

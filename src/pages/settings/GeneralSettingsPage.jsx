@@ -21,7 +21,7 @@ const labelStyle = {
   marginBottom: 5,
 }
 
-const tabs = ['Général', 'Monnaie', 'Email', 'Sécurité', 'Maintenance']
+const tabs = ['Général', 'Monnaie', 'Fidélité (LiviMiles)', 'Email', 'Sécurité', 'Maintenance']
 
 export default function GeneralSettingsPage() {
   const [activeTab, setActiveTab] = useState('Général')
@@ -121,7 +121,49 @@ export default function GeneralSettingsPage() {
         </Card>
       )}
 
-      {activeTab !== 'Général' && activeTab !== 'Monnaie' && (
+      {activeTab === 'Fidélité (LiviMiles)' && (
+        <Card>
+          <h3 style={{ fontSize: 15, fontWeight: 700, color: '#2d3748', marginTop: 0, marginBottom: 20 }}>Configuration de la fidélité (Modèle Aérien)</h3>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
+            <div>
+              <h4 style={{ fontSize: 13, fontWeight: 600, color: '#4a5568', margin: '0 0 12px 0' }}>Seuils de Statuts (Miles requis)</h4>
+              <div style={{ marginBottom: 12 }}>
+                <label style={labelStyle}>Seuil Silver (Miles)</label>
+                <input type="number" defaultValue={100} style={inputStyle} />
+              </div>
+              <div style={{ marginBottom: 12 }}>
+                <label style={labelStyle}>Seuil Gold (Miles)</label>
+                <input type="number" defaultValue={300} style={inputStyle} />
+              </div>
+              <div style={{ marginBottom: 12 }}>
+                <label style={labelStyle}>Seuil Platinum (Miles)</label>
+                <input type="number" defaultValue={750} style={inputStyle} />
+              </div>
+            </div>
+            <div>
+              <h4 style={{ fontSize: 13, fontWeight: 600, color: '#4a5568', margin: '0 0 12px 0' }}>Multiplicateurs de Gain par Catégorie</h4>
+              <div style={{ marginBottom: 12 }}>
+                <label style={labelStyle}>Multiplicateur Taxi Premium</label>
+                <input type="number" step={0.1} defaultValue={1.5} style={inputStyle} />
+              </div>
+              <div style={{ marginBottom: 12 }}>
+                <label style={labelStyle}>Multiplicateur Livraison Express</label>
+                <input type="number" step={0.1} defaultValue={1.2} style={inputStyle} />
+              </div>
+              <div style={{ marginBottom: 12 }}>
+                <label style={labelStyle}>Multiplicateur Moto Taxi</label>
+                <input type="number" step={0.1} defaultValue={1.0} style={inputStyle} />
+              </div>
+            </div>
+          </div>
+          <div style={{ marginTop: 16, borderTop: '1px solid #edf2f7', paddingTop: 16 }}>
+            <label style={labelStyle}>Valeur d'échange (1 Mile = X FCFA)</label>
+            <input type="number" defaultValue={10} style={inputStyle} />
+          </div>
+        </Card>
+      )}
+
+      {activeTab !== 'Général' && activeTab !== 'Monnaie' && activeTab !== 'Fidélité (LiviMiles)' && (
         <Card>
           <p style={{ color: '#718096', fontSize: 13 }}>Paramètres de la section "{activeTab}" — à configurer</p>
         </Card>

@@ -1,44 +1,63 @@
-import { supabase } from './supabaseClient'
-import {
-  DELIVERY_RIDE_TITLES,
-  MOCK_DELIVERY_RIDES,
-  MOCK_TAXI_RIDES,
-  RIDE_STATUS_CONFIG,
-  RIDE_TYPE_FILTER,
-  TAXI_RIDE_TITLES,
-} from '../../data/mockApiData'
-import { resolveMock } from './utils'
+import apiClient from './apiClient'
+import { DELIVERY_RIDE_TITLES, RIDE_STATUS_CONFIG, RIDE_TYPE_FILTER, TAXI_RIDE_TITLES } from '../../data/mockApiData'
 
-export async function getDeliveryRides() {
-  try {
-    const { data, error } = await supabase.from('rides').select('*').eq('category', 'delivery')
-    if (error) throw error
-    if (data && data.length > 0) return data
-  } catch (err) {
-    console.warn('Supabase getDeliveryRides failed, using mock data', err)
+export function mapRide(r) {
+  if (!r) return r
+  return {
+    ...r,
+    client: r.client_name || 'Client',
+    driver: r.driver_name || '—',
+    from: r.pickup_address || '—',
+    to: r.destination_address || '—',
+    amount: typeof r.price === 'number' ? `${r.price.toLocaleString('fr-FR')} FCFA` : r.price || '0 FCFA',
+    date: r.created_at ? new Date(r.created_at).toLocaleString('fr-FR', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'
   }
-  return resolveMock(MOCK_DELIVERY_RIDES)
 }
 
-export async function getTaxiRides() {
-  try {
-    const { data, error } = await supabase.from('rides').select('*').eq('category', 'taxi')
-    if (error) throw error
-    if (data && data.length > 0) return data
-  } catch (err) {
-    console.warn('Supabase getTaxiRides failed, using mock data', err)
-  }
-  return resolveMock(MOCK_TAXI_RIDES)
+export async function getDeliveryRides(status) {
+  const params = new URLSearchParams({ category: 'delivery' })
+  if (status) params.set('status', status)
+  const { data } = await apiClient.get(`/rides?${params}`)
+  return data.map(mapRide)
 }
 
-export function getRideStatusConfig() {
-  return RIDE_STATUS_CONFIG
+export async function getTaxiRides(status) {
+  const params = new URLSearchParams({ category: 'taxi' })
+  if (status) params.set('status', status)
+  const { data } = await apiClient.get(`/rides?${params}`)
+  return data.map(mapRide)
 }
 
-export function getRideTypeFilter() {
-  return RIDE_TYPE_FILTER
+export async function getAllRides(category, status) {
+  const params = new URLSearchParams()
+  if (category) params.set('category', category)
+  if (status)   params.set('status', status)
+  const { data } = await apiClient.get(`/rides?${params}`)
+  return data.map(mapRide)
 }
 
+export async function getRide(id) {
+  const { data } = await apiClient.get(`/rides/${id}`)
+  return mapRide(data)
+}
+
+export async function createRide(rideData) {
+  const { data } = await apiClient.post('/rides', rideData)
+  return data
+}
+
+export async function updateRide(id, rideData) {
+  const { data } = await apiClient.put(`/rides/${id}`, rideData)
+  return data
+}
+
+export async function assignDriver(rideId, driverId, dispatchedBy) {
+  const { data } = await apiClient.patch(`/rides/${rideId}/assign`, { driver_id: driverId, dispatched_by: dispatchedBy })
+  return data
+}
+
+export function getRideStatusConfig() { return RIDE_STATUS_CONFIG }
+export function getRideTypeFilter()   { return RIDE_TYPE_FILTER   }
 export function getRideTitles(kind = 'delivery') {
   return kind === 'taxi' ? TAXI_RIDE_TITLES : DELIVERY_RIDE_TITLES
 }

@@ -9,6 +9,12 @@
         "env": {
           "APP_TARGET": "user"
         }
+      },
+      "ios": {
+        "simulator": true,
+        "env": {
+          "APP_TARGET": "user"
+        }
       }
     },
     "driver-apk": {
@@ -17,11 +23,23 @@
         "env": {
           "APP_TARGET": "driver"
         }
+      },
+      "ios": {
+        "simulator": true,
+        "env": {
+          "APP_TARGET": "driver"
+        }
       }
     },
     "admin-apk": {
       "android": {
         "buildType": "apk",
+        "env": {
+          "APP_TARGET": "admin"
+        }
+      },
+      "ios": {
+        "simulator": true,
         "env": {
           "APP_TARGET": "admin"
         }
@@ -40,6 +58,22 @@
       "android": {
         "buildType": "apk",
         "distribution": "internal",
+        "env": {
+          "APP_TARGET": "driver"
+        }
+      }
+    },
+    "user-production": {
+      "android": {
+        "buildType": "app-bundle",
+        "env": {
+          "APP_TARGET": "user"
+        }
+      }
+    },
+    "driver-production": {
+      "android": {
+        "buildType": "app-bundle",
         "env": {
           "APP_TARGET": "driver"
         }

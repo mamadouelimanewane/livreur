@@ -289,7 +289,7 @@ function DashboardTab() {
   )
 }
 
-// Menu principal avec toutes les options SÛR
+// Menu principal avec toutes les options LiViGo
 function MainMenu({ onSelect }) {
   const menuItems = [
     { 
@@ -392,7 +392,7 @@ export default function AdminAppSur() {
         }}>
           <MdAdminPanelSettings size={50} />
         </div>
-        <h1 style={{ fontSize: 32, margin: 0 }}>SÛR</h1>
+        <h1 style={{ fontSize: 32, margin: 0 }}>LiViGo</h1>
         <p style={{ fontSize: 16, opacity: 0.7, marginTop: 8 }}>Administration</p>
         <div style={{ marginTop: 40, width: '100%', maxWidth: 280 }}>
           <input
@@ -441,7 +441,7 @@ export default function AdminAppSur() {
           <button onClick={() => setCurrentView('menu')} style={{ background: 'transparent', border: 'none', color: '#fff' }}>
             <FiMenu size={24} />
           </button>
-          <span style={{ fontSize: 16, fontWeight: 700 }}>SÛR Admin</span>
+          <span style={{ fontSize: 16, fontWeight: 700 }}>LiViGo Admin</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <span style={{ fontSize: 12, opacity: 0.7 }}>Français</span>

@@ -43,11 +43,18 @@ export default function MapView({
       >
         <ChangeView center={center} zoom={zoom} />
         
-        {/* Tuiles de carte LocationIQ (plus élégantes et incluent les noms de rues) */}
-        <TileLayer
-          url={`https://{s}-tiles.locationiq.com/v3/streets/r/{z}/{x}/{y}.png?key=${LOCATIONIQ_KEY}`}
-          attribution='&copy; LocationIQ / OpenStreetMap contributors'
-        />
+        {/* Tuiles de carte : LocationIQ par défaut, repli sur OpenStreetMap si pas de clé */}
+        {LOCATIONIQ_KEY && LOCATIONIQ_KEY !== 'placeholder' ? (
+          <TileLayer
+            url={`https://{s}-tiles.locationiq.com/v3/streets/r/{z}/{x}/{y}.png?key=${LOCATIONIQ_KEY}`}
+            attribution='&copy; LocationIQ / OpenStreetMap contributors'
+          />
+        ) : (
+          <TileLayer
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+          />
+        )}
 
         {markers.map((m, i) => (
           <Marker key={i} position={m.position}>

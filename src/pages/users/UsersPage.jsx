@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { FiUsers, FiPlus, FiDownload, FiInfo, FiEye, FiEdit2, FiTrash2 } from 'react-icons/fi'
 import { PageHeader, Btn, FilterBar, Select, TextInput, Badge } from '../../components/PageLayout'
-import { getUsers, getUserFilters, getUserStatusStyles } from '../../services/api/usersService'
+import { getUsers, getUserFilters, getUserStatusStyles, deleteUser } from '../../services/api/usersService'
 
 export default function UsersPage() {
   const [users, setUsers] = useState([])
@@ -33,6 +33,17 @@ export default function UsersPage() {
     loadData()
     return () => { active = false }
   }, [])
+
+  const handleDelete = async (id) => {
+    if (window.confirm("Supprimer cet utilisateur ?")) {
+      try {
+        await deleteUser(id)
+        setUsers(prev => prev.filter(u => u.id !== id))
+      } catch (err) {
+        alert("Erreur lors de la suppression: " + err.message)
+      }
+    }
+  }
 
   const filtered = users.filter(u => {
     if (country !== 'Tous' && u.country !== country) return false
@@ -95,7 +106,7 @@ export default function UsersPage() {
                     <div style={{ display: 'flex', gap: 5 }}>
                       <button style={{ padding: '4px 8px', background: '#4680ff', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer' }}><FiEye size={12} /></button>
                       <button style={{ padding: '4px 8px', background: '#2ed8a3', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer' }}><FiEdit2 size={12} /></button>
-                      <button style={{ padding: '4px 8px', background: '#ff5370', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer' }}><FiTrash2 size={12} /></button>
+                      <button onClick={() => handleDelete(u.id)} style={{ padding: '4px 8px', background: '#ff5370', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer' }}><FiTrash2 size={12} /></button>
                     </div>
                   </td>
                 </tr>

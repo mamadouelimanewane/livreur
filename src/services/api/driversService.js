@@ -1,86 +1,98 @@
-import { supabase } from './supabaseClient'
-import {
-  DRIVER_STATUS_STYLES,
-  MOCK_BASIC_SIGNUP_DRIVERS,
-  MOCK_DRIVERS,
-  MOCK_PENDING_DRIVERS,
-  MOCK_REJECTED_DRIVERS,
-  MOCK_TEMP_REJECTED_DRIVERS,
-} from '../../data/mockApiData'
-import { resolveMock } from './utils'
+import apiClient from './apiClient'
+import { DRIVER_STATUS_STYLES } from '../../data/mockApiData'
+
+export function mapDriver(d) {
+  if (!d) return d
+  return {
+    ...d,
+    rides: d.rides_count ?? 0,
+    amount: typeof d.total_earnings === 'number' ? `${d.total_earnings.toLocaleString('fr-FR')} FCFA` : d.total_earnings || '0 FCFA',
+    registered: d.created_at ? new Date(d.created_at).toLocaleDateString('fr-FR') : '—',
+    submittedDate: d.submitted_date ? new Date(d.submitted_date).toLocaleDateString('fr-FR') : '—',
+    rejectedDate: d.rejected_date ? new Date(d.rejected_date).toLocaleDateString('fr-FR') : '—',
+    reason: d.rejection_reason || '—',
+    until: d.rejected_until ? new Date(d.rejected_until).toLocaleDateString('fr-FR') : '—',
+    signupDate: d.submitted_date ? new Date(d.submitted_date).toLocaleDateString('fr-FR') : (d.created_at ? new Date(d.created_at).toLocaleDateString('fr-FR') : '—')
+  }
+}
 
 export async function getDrivers() {
-  try {
-    const { data, error } = await supabase.from('drivers').select('*')
-    if (error) throw error
-    if (data && data.length > 0) return data
-  } catch (err) {
-    console.warn('Supabase getDrivers failed, using mock data', err)
-  }
-  return resolveMock(MOCK_DRIVERS)
+  const { data } = await apiClient.get('/drivers')
+  return data.map(mapDriver)
+}
+
+export async function getDriver(id) {
+  const { data } = await apiClient.get(`/drivers/${id}`)
+  return mapDriver(data)
 }
 
 export async function getBasicSignupDrivers() {
-  try {
-    const { data, error } = await supabase.from('drivers').select('*').eq('signup_step', 'basic')
-    if (error) throw error
-    if (data && data.length > 0) return data
-  } catch (err) {
-    console.warn('Supabase getBasicSignupDrivers failed, using mock data', err)
-  }
-  return resolveMock(MOCK_BASIC_SIGNUP_DRIVERS)
+  const { data } = await apiClient.get('/drivers?signup_step=basic')
+  return data.map(mapDriver)
 }
 
 export async function getPendingDrivers() {
-  try {
-    const { data, error } = await supabase.from('drivers').select('*').eq('status', 'En attente')
-    if (error) throw error
-    if (data && data.length > 0) return data
-  } catch (err) {
-    console.warn('Supabase getPendingDrivers failed, using mock data', err)
-  }
-  return resolveMock(MOCK_PENDING_DRIVERS)
+  const { data } = await apiClient.get('/drivers?status=En+attente')
+  return data.map(mapDriver)
 }
 
 export async function getRejectedDrivers() {
-  try {
-    const { data, error } = await supabase.from('drivers').select('*').eq('status', 'Rejete')
-    if (error) throw error
-    if (data && data.length > 0) return data
-  } catch (err) {
-    console.warn('Supabase getRejectedDrivers failed, using mock data', err)
-  }
-  return resolveMock(MOCK_REJECTED_DRIVERS)
+  const { data } = await apiClient.get('/drivers?status=Rejeté')
+  return data.map(mapDriver)
 }
 
 export async function getTempRejectedDrivers() {
-  try {
-    const { data, error } = await supabase.from('drivers').select('*').eq('status', 'Rejete_Temp')
-    if (error) throw error
-    if (data && data.length > 0) return data
-  } catch (err) {
-    console.warn('Supabase getTempRejectedDrivers failed, using mock data', err)
-  }
-  return resolveMock(MOCK_TEMP_REJECTED_DRIVERS)
+  const { data } = await apiClient.get('/drivers?status=Rejeté_Temp')
+  return data.map(mapDriver)
+}
+
+export async function getOnlineDrivers() {
+  const { data } = await apiClient.get('/drivers?is_online=true')
+  return data.map(mapDriver)
 }
 
 export async function getVehicleDrivers() {
   const drivers = await getDrivers()
-
-  return drivers.map(driver => ({
-    ...driver,
-    vehicleType: driver.vehicleType || driver.vehicle,
-  }))
+  return drivers.map(d => ({ ...d, vehicleType: d.vehicle_type || d.vehicle }))
 }
 
 export async function getDriverFilters() {
   const drivers = await getDrivers()
-
   return {
-    statuses: ['Tous', ...new Set(drivers.map(driver => driver.status))],
-    zones: ['Tous', ...new Set(drivers.map(driver => driver.zone))],
-    vehicles: ['Tous', ...new Set(drivers.map(driver => driver.vehicle))],
+    statuses: ['Tous', ...new Set(drivers.map(d => d.status))],
+    zones:    ['Tous', ...new Set(drivers.map(d => d.zone))],
+    vehicles: ['Tous', ...new Set(drivers.map(d => d.vehicle))],
   }
+}
+
+export async function createDriver(driverData) {
+  const { data } = await apiClient.post('/drivers', driverData)
+  return data
+}
+
+export async function updateDriver(id, driverData) {
+  const { data } = await apiClient.put(`/drivers/${id}`, driverData)
+  return data
+}
+
+export async function approveDriver(id) {
+  const { data } = await apiClient.patch(`/drivers/${id}/approve`)
+  return data
+}
+
+export async function rejectDriver(id, reason, temporary = false, until = null) {
+  const { data } = await apiClient.patch(`/drivers/${id}/reject`, { reason, temporary, until })
+  return data
+}
+
+export async function deleteDriver(id) {
+  const { data } = await apiClient.delete(`/drivers/${id}`)
+  return data
+}
+
+export async function updateDriverLocation(id, lat, lng, is_online) {
+  const { data } = await apiClient.patch(`/drivers/${id}/location`, { lat, lng, is_online })
+  return data
 }
 
 export function getDriverStatusStyles() {

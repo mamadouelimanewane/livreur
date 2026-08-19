@@ -1,11 +1,7 @@
-import { FiAlertCircle, FiDownload, FiEye } from 'react-icons/fi'
+import { useEffect, useState } from 'react'
+import { FiAlertCircle, FiDownload, FiEye, FiCheck } from 'react-icons/fi'
 import { PageHeader, Btn, FilterBar, Select, DataTable, Badge } from '../../components/PageLayout'
-
-const requests = [
-  { id: 'SOSR-001', requester: 'Fatou Diallo', role: 'Utilisateur', phone: '+221 77 123 45 67', location: 'Plateau, Dakar', type: 'Accident', driver: 'Oumar Sall', date: '15/03/2024 14:32', status: 'Résolu' },
-  { id: 'SOSR-002', requester: 'Ibrahima Ba', role: 'Conducteur', phone: '+221 70 300 44 55', location: 'Guédiawaye', type: 'Agression', driver: '-', date: '14/03/2024 22:10', status: 'En cours' },
-  { id: 'SOSR-003', requester: 'Moussa Ndiaye', role: 'Utilisateur', phone: '+221 76 234 56 78', location: 'Parcelles Assainies', type: 'Accident', driver: 'Cheikh Fall', date: '13/03/2024 11:45', status: 'Résolu' },
-]
+import { getSosAlerts, resolveSosAlert } from '../../services/api/supportService'
 
 const statusStyle = {
   'Résolu': { color: '#2ed8a3', bg: '#e6faf4' },
@@ -20,26 +16,70 @@ const typeStyle = {
 }
 
 export default function SosRequestsPage() {
-  const data = requests.map((r, i) => [
+  const [requests, setRequests] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [status, setStatus] = useState('Tous statuts')
+  const [type, setType] = useState('Tous types')
+
+  const loadData = async () => {
+    try {
+      setLoading(true)
+      const data = await getSosAlerts()
+      setRequests(data)
+    } catch (err) {
+      setError('Impossible de charger les alertes SOS.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadData()
+  }, [])
+
+  const handleResolve = async (id) => {
+    if (window.confirm("Marquer cette alerte SOS comme résolue ?")) {
+      try {
+        await resolveSosAlert(id)
+        loadData()
+      } catch (err) {
+        alert("Erreur: " + err.message)
+      }
+    }
+  }
+
+  const filtered = requests.filter(r => {
+    if (status !== 'Tous statuts' && r.status !== status) return false
+    if (type !== 'Tous types' && r.type !== type) return false
+    return true
+  })
+
+  const data = filtered.map((r, i) => [
     i + 1,
-    <span style={{ color: '#4680ff', fontWeight: 600 }}>{r.id}</span>,
-    <div>
+    <span key={`${r.id}-id`} style={{ color: '#4680ff', fontWeight: 600 }}>{r.id}</span>,
+    <div key={`${r.id}-req`}>
       <div style={{ fontWeight: 600, color: '#2d3748' }}>{r.requester}</div>
       <div style={{ fontSize: 12, color: '#718096' }}>{r.phone}</div>
       <Badge color="#6f42c1" bg="#f3eeff" style={{ marginTop: 4 }}>{r.role}</Badge>
     </div>,
     r.location,
-    <Badge color={typeStyle[r.type]?.color || '#4680ff'} bg={typeStyle[r.type]?.bg || '#ebf4ff'}>{r.type}</Badge>,
+    <Badge key={`${r.id}-type`} color={typeStyle[r.type]?.color || '#4680ff'} bg={typeStyle[r.type]?.bg || '#ebf4ff'}>{r.type}</Badge>,
     r.driver,
     r.date,
-    <Badge color={statusStyle[r.status].color} bg={statusStyle[r.status].bg}>{r.status}</Badge>,
-    <button style={{ padding: '4px 8px', background: '#4680ff', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer' }}><FiEye size={12} /></button>,
+    <Badge key={`${r.id}-status`} color={statusStyle[r.status]?.color || '#718096'} bg={statusStyle[r.status]?.bg || '#f7f9fb'}>{r.status}</Badge>,
+    <div key={`${r.id}-actions`} style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+      <button style={{ padding: '4px 8px', background: '#4680ff', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer' }}><FiEye size={12} /></button>
+      {r.status === 'En cours' && (
+        <button onClick={() => handleResolve(r.id)} title="Marquer comme résolu" style={{ padding: '4px 8px', background: '#2ed8a3', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer' }}><FiCheck size={12} /></button>
+      )}
+    </div>,
   ])
 
   return (
     <div>
       <PageHeader title="Demandes SOS" icon={<FiAlertCircle />}>
-        <Btn color="#4680ff"><FiDownload size={14} /></Btn>
+        <Btn color="#4680ff" onClick={loadData}><FiDownload size={14} /></Btn>
       </PageHeader>
 
       <div style={{
@@ -64,15 +104,26 @@ export default function SosRequestsPage() {
       </div>
 
       <FilterBar>
-        <Select value="Tous statuts" onChange={() => {}} options={['Tous statuts', 'Nouveau', 'En cours', 'Résolu']} />
-        <Select value="Tous types" onChange={() => {}} options={['Tous types', 'Accident', 'Agression', 'Panne']} />
-        <Btn color="#4680ff">Filtrer</Btn>
+        <Select value={status} onChange={e => setStatus(e.target.value)} options={['Tous statuts', 'En cours', 'Résolu']} />
+        <Select value={type} onChange={e => setType(e.target.value)} options={['Tous types', 'Accident', 'Agression', 'Panne']} />
+        <Btn color="#4680ff" onClick={loadData}>Actualiser</Btn>
+        <Btn outline color="#6c757d" onClick={() => { setStatus('Tous statuts'); setType('Tous types') }}>Réinitialiser</Btn>
       </FilterBar>
 
-      <DataTable
-        columns={['S.No', 'ID', 'Demandeur', 'Localisation', 'Type', 'Conducteur', 'Date', 'Statut', 'Détail']}
-        data={data}
-      />
+      {loading ? (
+        <div style={{ background: '#fff', borderRadius: 8, padding: 40, textAlign: 'center', color: '#718096', boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+          Chargement des alertes SOS...
+        </div>
+      ) : error ? (
+        <div style={{ background: '#fff0f3', border: '1px solid #ff5370', borderRadius: 8, padding: 16, color: '#c53030' }}>
+          {error}
+        </div>
+      ) : (
+        <DataTable
+          columns={['S.No', 'ID', 'Demandeur', 'Localisation', 'Type', 'Conducteur', 'Date', 'Statut', 'Actions']}
+          data={data}
+        />
+      )}
     </div>
   )
 }

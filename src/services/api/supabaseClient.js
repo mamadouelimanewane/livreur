@@ -1,7 +1,10 @@
 import { createClient } from '@supabase/supabase-js'
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://placeholder.supabase.co'
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'placeholder'
+const storageUrl = localStorage.getItem('LIVIGO_SUPABASE_URL')
+const storageKey = localStorage.getItem('LIVIGO_SUPABASE_KEY')
+
+const supabaseUrl = storageUrl || import.meta.env.VITE_SUPABASE_URL || 'https://placeholder.supabase.co'
+const supabaseAnonKey = storageKey || import.meta.env.VITE_SUPABASE_ANON_KEY || 'placeholder'
 
 // Crée le client Supabase pour l'authentification et l'accès aux données
 export const supabase = createClient(supabaseUrl, supabaseAnonKey)

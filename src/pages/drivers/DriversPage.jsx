@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { FiTruck, FiPlus, FiDownload, FiInfo, FiEye, FiEdit2, FiTrash2 } from 'react-icons/fi'
 import { PageHeader, Btn, FilterBar, Select, TextInput } from '../../components/PageLayout'
-import { getDrivers, getDriverFilters, getDriverStatusStyles } from '../../services/api/driversService'
+import { getDrivers, getDriverFilters, getDriverStatusStyles, deleteDriver } from '../../services/api/driversService'
 
 const pillStyle = (color, bg) => ({
   display: 'inline-block',
@@ -47,6 +47,17 @@ export default function DriversPage() {
     loadData()
     return () => { active = false }
   }, [])
+
+  const handleDelete = async (id) => {
+    if (window.confirm("Supprimer ce conducteur ?")) {
+      try {
+        await deleteDriver(id)
+        setDrivers(prev => prev.filter(d => d.id !== id))
+      } catch (err) {
+        alert("Erreur lors de la suppression: " + err.message)
+      }
+    }
+  }
 
   const filtered = drivers.filter(d => {
     if (status !== 'Tous' && d.status !== status) return false
@@ -122,7 +133,7 @@ export default function DriversPage() {
                     <div style={{ display: 'flex', gap: 5 }}>
                       <button style={{ padding: '4px 8px', background: '#4680ff', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer' }}><FiEye size={12} /></button>
                       <button style={{ padding: '4px 8px', background: '#2ed8a3', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer' }}><FiEdit2 size={12} /></button>
-                      <button style={{ padding: '4px 8px', background: '#ff5370', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer' }}><FiTrash2 size={12} /></button>
+                      <button onClick={() => handleDelete(d.id)} style={{ padding: '4px 8px', background: '#ff5370', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer' }}><FiTrash2 size={12} /></button>
                     </div>
                   </td>
                 </tr>

@@ -1,0 +1,10 @@
+android/
+ios/
+node_modules/
+dist/
+.qoder/
+.claude/
+.vercel/
+*.docx
+*.pdf
+*.txt

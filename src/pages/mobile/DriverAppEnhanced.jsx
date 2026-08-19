@@ -3,6 +3,7 @@ import { FiHome, FiMapPin, FiDollarSign, FiUser, FiCheckCircle, FiXCircle, FiTog
 import { MdOutlineLocalTaxi } from 'react-icons/md'
 import MapView from '../../components/MapView'
 import { decodePolyline } from '../../services/api/locationService'
+import { getAllRides, updateRide } from '../../services/api/ridesService'
 
 const ACCENT = '#ef4444'
 const DARK = '#1a1d2e'
@@ -22,22 +23,6 @@ const MOCK_DATA = {
       { value: '12', label: 'Courses', color: ACCENT },
       { value: '18 500', label: 'Gains FCFA', color: GREEN },
       { value: '4.8', label: 'Note', color: '#f59e0b' },
-    ],
-    incomingRequest: {
-      db_id: 'ride-001',
-      title: 'Nouvelle course',
-      price: '2 500 FCFA',
-      pickup: 'Dakar Plateau - Avenue Lamine Guèye',
-      destination: 'Ouakam - Cité Avion',
-      distance: '8.5 km',
-      duration: '25 min',
-      clientName: 'Fatou N.',
-      clientRating: 4.9
-    },
-    recentRides: [
-      { id: 'LIV-2849', from: 'Médina', to: 'HLM', price: '1 200 FCFA', time: '14:30', status: 'done', date: 'Aujourd\'hui' },
-      { id: 'LIV-2845', from: 'Parcelles', to: 'Almadies', price: '2 000 FCFA', time: '13:15', status: 'done', date: 'Aujourd\'hui' },
-      { id: 'LIV-2840', from: 'Sicap', to: 'Liberté 6', price: '800 FCFA', time: '11:45', status: 'cancel', date: 'Aujourd\'hui' },
     ]
   },
   earnings: {
@@ -60,9 +45,9 @@ const MOCK_DATA = {
     ]
   },
   profile: {
-    name: 'Amadou Diallo',
+    name: 'Oumar Sall',
     phone: '+221 77 123 45 67',
-    initials: 'AD',
+    initials: 'OS',
     badge: 'Chauffeur Pro',
     rating: 4.8,
     totalRides: 1247,
@@ -78,14 +63,7 @@ const MOCK_DATA = {
       { label: 'Assurance', status: 'valid', expiry: '2025' },
       { label: 'Carte grise', status: 'valid', expiry: '2026' },
     ]
-  },
-  history: [
-    { id: 'LIV-2849', from: 'Médina', to: 'HLM', price: 1200, time: '14:30', date: '21 Mars', status: 'completed', payment: 'Orange Money' },
-    { id: 'LIV-2845', from: 'Parcelles', to: 'Almadies', price: 2000, time: '13:15', date: '21 Mars', status: 'completed', payment: 'Espèces' },
-    { id: 'LIV-2840', from: 'Sicap', to: 'Liberté 6', price: 800, time: '11:45', date: '21 Mars', status: 'cancelled', payment: '-' },
-    { id: 'LIV-2835', from: 'Ouakam', to: 'Plateau', price: 1500, time: '09:20', date: '20 Mars', status: 'completed', payment: 'Wave' },
-    { id: 'LIV-2830', from: 'Yoff', to: 'Médina', price: 1000, time: '18:45', date: '19 Mars', status: 'completed', payment: 'Espèces' },
-  ]
+  }
 }
 
 function BottomTab({ icon, label, active, onClick }) {
@@ -115,10 +93,54 @@ function StatCard({ value, label, color }) {
   )
 }
 
-function HomeTab({ onNavigate }) {
-  const [online, setOnline] = useState(true)
-  const [hasRequest, setHasRequest] = useState(true)
+function HomeTab({ 
+  onNavigate, 
+  online, 
+  setOnline, 
+  incomingRequest, 
+  setIncomingRequest, 
+  activeRideId, 
+  setActiveRideId, 
+  activeRide, 
+  setActiveRide 
+}) {
   const data = MOCK_DATA.homeContent
+
+  const handleAccept = async () => {
+    if (!incomingRequest) return
+    try {
+      await updateRide(incomingRequest.id, { status: 'En cours', driver_id: 'DRV-001' })
+      setActiveRideId(incomingRequest.id)
+      setActiveRide(incomingRequest)
+      setIncomingRequest(null)
+      alert("✅ Course acceptée !")
+    } catch (err) {
+      alert("Erreur lors de l'acceptation: " + err.message)
+    }
+  }
+
+  const handleReject = async () => {
+    if (!incomingRequest) return
+    try {
+      await updateRide(incomingRequest.id, { status: 'Annulée' })
+      setIncomingRequest(null)
+      alert("❌ Course refusée.")
+    } catch (err) {
+      alert("Erreur lors du refus: " + err.message)
+    }
+  }
+
+  const handleComplete = async () => {
+    if (!activeRideId) return
+    try {
+      await updateRide(activeRideId, { status: 'Terminée' })
+      setActiveRideId(null)
+      setActiveRide(null)
+      alert("✅ Course terminée !")
+    } catch (err) {
+      alert("Erreur lors de la finalisation: " + err.message)
+    }
+  }
 
   return (
     <div style={{ padding: '0 16px 24px' }}>
@@ -173,7 +195,7 @@ function HomeTab({ onNavigate }) {
       </div>
 
       {/* Nouvelle demande */}
-      {hasRequest && online && (
+      {incomingRequest && online && !activeRideId && (
         <div style={{
           background: '#fff', borderRadius: 18,
           boxShadow: '0 4px 20px rgba(0,0,0,0.08)', marginBottom: 20,
@@ -186,49 +208,93 @@ function HomeTab({ onNavigate }) {
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <MdOutlineLocalTaxi size={18} />
-              <span style={{ fontSize: 14, fontWeight: 700 }}>{data.incomingRequest.title}</span>
+              <span style={{ fontSize: 14, fontWeight: 700 }}>Nouvelle course</span>
             </div>
             <span style={{
               background: 'rgba(255,255,255,0.2)', padding: '3px 10px',
               borderRadius: 10, fontSize: 12, fontWeight: 700,
-            }}>{data.incomingRequest.price}</span>
+            }}>{incomingRequest.amount}</span>
           </div>
           
           <div style={{ padding: '16px 18px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
               <FiUser size={14} color={ACCENT} />
-              <span style={{ fontSize: 13, fontWeight: 600 }}>{data.incomingRequest.clientName}</span>
-              <span style={{ fontSize: 12, color: '#f59e0b' }}>★ {data.incomingRequest.clientRating}</span>
+              <span style={{ fontSize: 13, fontWeight: 600 }}>{incomingRequest.client}</span>
+              <span style={{ fontSize: 12, color: '#f59e0b' }}>★ 4.9</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
               <div style={{ width: 8, height: 8, borderRadius: '50%', background: GREEN }} />
-              <span style={{ fontSize: 12, color: '#64748b' }}>{data.incomingRequest.pickup}</span>
+              <span style={{ fontSize: 12, color: '#64748b' }}>{incomingRequest.from}</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
               <div style={{ width: 8, height: 8, borderRadius: '50%', background: ACCENT }} />
-              <span style={{ fontSize: 12, color: '#64748b' }}>{data.incomingRequest.destination}</span>
+              <span style={{ fontSize: 12, color: '#64748b' }}>{incomingRequest.to}</span>
             </div>
             <div style={{ display: 'flex', gap: 10, fontSize: 11, color: '#94a3b8', marginBottom: 12 }}>
-              <span>{data.incomingRequest.distance}</span>
+              <span>8.5 km</span>
               <span>•</span>
-              <span>{data.incomingRequest.duration}</span>
+              <span>25 min</span>
             </div>
             <div style={{ display: 'flex', gap: 10 }}>
               <button 
-                onClick={() => setHasRequest(false)}
+                onClick={handleAccept}
                 style={{
                   flex: 1, padding: '12px', borderRadius: 12,
                   background: GREEN, color: '#fff', border: 'none',
                   fontSize: 14, fontWeight: 700, cursor: 'pointer',
                 }}>Accepter</button>
               <button 
-                onClick={() => setHasRequest(false)}
+                onClick={handleReject}
                 style={{
                   flex: 1, padding: '12px', borderRadius: 12,
                   background: '#fee2e2', color: ACCENT, border: 'none',
                   fontSize: 14, fontWeight: 700, cursor: 'pointer',
                 }}>Refuser</button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Course en cours */}
+      {activeRide && (
+        <div style={{
+          background: '#fff', borderRadius: 18, padding: '20px',
+          marginBottom: 20, boxShadow: '0 4px 15px rgba(0,0,0,0.08)',
+          border: `1px solid ${GREEN}40`,
+        }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: GREEN, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div style={{ width: 8, height: 8, borderRadius: '50%', background: GREEN, animation: 'pulse 1.5s infinite' }} />
+            COURSE EN COURS
+          </div>
+          <div style={{ fontSize: 14, fontWeight: 700, color: DARK, marginBottom: 8 }}>
+            Client: {activeRide.client}
+          </div>
+          <div style={{ fontSize: 12, color: '#64748b', marginBottom: 16 }}>
+            <strong>Départ:</strong> {activeRide.from} <br />
+            <strong>Destination:</strong> {activeRide.to} <br />
+            <strong>Montant:</strong> {activeRide.amount}
+          </div>
+          <div style={{ display: 'flex', gap: 10 }}>
+            <button 
+              onClick={() => alert("LiviPro : Photo du colis enregistrée !")}
+              style={{
+                background: '#f8fafc', border: `1px dashed ${ACCENT}`, borderRadius: 12,
+                flex: 1, padding: '12px 8px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+                fontSize: 12, color: '#475569', fontWeight: 600, cursor: 'pointer'
+              }}
+            >
+              <FiCamera size={16} /> Photo Colis
+            </button>
+            <button 
+              onClick={handleComplete}
+              style={{
+                background: GREEN, color: '#fff', border: 'none', borderRadius: 12,
+                flex: 1, padding: '12px 8px', fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                boxShadow: `0 4px 12px ${GREEN}40`
+              }}
+            >
+              Terminer
+            </button>
           </div>
         </div>
       )}
@@ -357,7 +423,25 @@ function EarningsTab() {
 }
 
 function HistoryTab() {
-  const data = MOCK_DATA.history
+  const [rides, setRides] = useState([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    async function fetchHistory() {
+      try {
+        setLoading(true)
+        const data = await getAllRides()
+        // Filtrer les courses assignées au chauffeur DRV-001 (Oumar Sall)
+        const driverRides = data.filter(r => r.driver_id === 'DRV-001' || r.driver === 'Oumar Sall')
+        setRides(driverRides)
+      } catch (err) {
+        console.error("Error fetching driver history:", err)
+      } finally {
+        setLoading(false)
+      }
+    }
+    fetchHistory()
+  }, [])
 
   return (
     <div style={{ padding: '0 16px 24px' }}>
@@ -365,8 +449,12 @@ function HistoryTab() {
         Historique des courses
       </div>
       
-      {data.map((ride, i) => (
-        <div key={i} style={{
+      {loading ? (
+        <div style={{ textAlign: 'center', padding: 30, color: '#94a3b8', fontSize: 13 }}>Chargement de l'historique...</div>
+      ) : rides.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: 30, color: '#94a3b8', fontSize: 13 }}>Aucune course dans l'historique.</div>
+      ) : rides.map((ride, i) => (
+        <div key={ride.id || i} style={{
           background: '#fff', borderRadius: 14, padding: '16px',
           marginBottom: 12, boxShadow: '0 2px 8px rgba(0,0,0,0.05)',
         }}>
@@ -384,16 +472,16 @@ function HistoryTab() {
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #f1f5f9', paddingTop: 8 }}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <span style={{ fontSize: 11, color: '#94a3b8' }}>{ride.time}</span>
+              <span style={{ fontSize: 11, color: '#94a3b8' }}>{ride.time || "En cours"}</span>
               <span style={{
                 fontSize: 10, padding: '2px 8px', borderRadius: 10,
-                background: ride.status === 'completed' ? '#dcfce7' : '#fee2e2',
-                color: ride.status === 'completed' ? '#15803d' : '#dc2626',
-              }}>{ride.status === 'completed' ? 'Terminée' : 'Annulée'}</span>
+                background: ride.status === 'Terminée' ? '#dcfce7' : '#fee2e2',
+                color: ride.status === 'Terminée' ? '#15803d' : '#dc2626',
+              }}>{ride.status}</span>
             </div>
             <div style={{ textAlign: 'right' }}>
-              <div style={{ fontSize: 14, fontWeight: 700 }}>{ride.price} FCFA</div>
-              <div style={{ fontSize: 10, color: '#94a3b8' }}>{ride.payment}</div>
+              <div style={{ fontSize: 14, fontWeight: 700 }}>{ride.amount}</div>
+              <div style={{ fontSize: 10, color: '#94a3b8' }}>Espèces</div>
             </div>
           </div>
         </div>
@@ -428,6 +516,15 @@ function ProfileTab() {
           <FiCheckCircle size={12} color={GREEN} />
           {data.badge}
         </div>
+      </div>
+
+      <div style={{ background: '#fff', borderRadius: 16, padding: '15px', marginBottom: 16 }}>
+        <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 12 }}>Ma Position en direct</div>
+        <MapView 
+          height="120px" 
+          zoom={14} 
+          markers={[{ position: [14.6928, -17.4467], label: "Votre véhicule" }]} 
+        />
       </div>
 
       <div style={{ background: '#fff', borderRadius: 16, padding: '18px', marginBottom: 16 }}>
@@ -468,6 +565,48 @@ function ProfileTab() {
 
 export default function DriverAppEnhanced() {
   const [tab, setTab] = useState('home')
+  const [online, setOnline] = useState(true)
+  const [incomingRequest, setIncomingRequest] = useState(null)
+  const [activeRideId, setActiveRideId] = useState(null)
+  const [activeRide, setActiveRide] = useState(null)
+
+  // Polling des courses 'En attente'
+  useEffect(() => {
+    if (!online || activeRideId) return
+
+    const interval = setInterval(async () => {
+      try {
+        const rides = await getAllRides()
+        const pending = rides.find(r => r.status === 'En attente')
+        if (pending) {
+          setIncomingRequest(pending)
+        } else {
+          setIncomingRequest(null)
+        }
+      } catch (err) {
+        console.warn("Error polling pending rides:", err)
+      }
+    }, 2000)
+
+    return () => clearInterval(interval)
+  }, [online, activeRideId])
+
+  // Charger la course active au démarrage/rafraîchissement
+  useEffect(() => {
+    async function checkActiveRide() {
+      try {
+        const rides = await getAllRides()
+        const active = rides.find(r => r.status === 'En cours' && r.driver_id === 'DRV-001')
+        if (active) {
+          setActiveRideId(active.id)
+          setActiveRide(active)
+        }
+      } catch (err) {
+        console.warn("Error checking active ride:", err)
+      }
+    }
+    checkActiveRide()
+  }, [])
 
   return (
     <div style={{
@@ -478,16 +617,29 @@ export default function DriverAppEnhanced() {
         background: DARK, padding: '12px 20px',
         display: 'flex', justifyContent: 'space-between', alignItems: 'center',
         color: '#fff', fontSize: 14, fontWeight: 600,
+        zIndex: 500
       }}>
         <span>LiviGo Conducteur</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <div style={{ width: 8, height: 8, borderRadius: '50%', background: GREEN }} />
-          <span style={{ fontSize: 12 }}>En ligne</span>
+          <div style={{ width: 8, height: 8, borderRadius: '50%', background: online ? GREEN : '#ef4444' }} />
+          <span style={{ fontSize: 12 }}>{online ? "En ligne" : "Hors ligne"}</span>
         </div>
       </div>
 
       <div style={{ flex: 1, overflowY: 'auto', paddingTop: 16 }}>
-        {tab === 'home' && <HomeTab onNavigate={setTab} />}
+        {tab === 'home' && (
+          <HomeTab 
+            onNavigate={setTab} 
+            online={online} 
+            setOnline={setOnline}
+            incomingRequest={incomingRequest}
+            setIncomingRequest={setIncomingRequest}
+            activeRideId={activeRideId}
+            setActiveRideId={setActiveRideId}
+            activeRide={activeRide}
+            setActiveRide={setActiveRide}
+          />
+        )}
         {tab === 'earnings' && <EarningsTab />}
         {tab === 'history' && <HistoryTab />}
         {tab === 'profile' && <ProfileTab />}
@@ -496,6 +648,7 @@ export default function DriverAppEnhanced() {
       <div style={{
         background: '#fff', borderTop: '1px solid #e2e8f0',
         display: 'flex', padding: '4px 0 8px',
+        zIndex: 500
       }}>
         <BottomTab icon={<FiHome size={20} />} label="Accueil" active={tab === 'home'} onClick={() => setTab('home')} />
         <BottomTab icon={<FiDollarSign size={20} />} label="Gains" active={tab === 'earnings'} onClick={() => setTab('earnings')} />

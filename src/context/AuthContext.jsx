@@ -1,7 +1,6 @@
 import { useState, useCallback, useEffect } from 'react'
 import AuthContext from './auth-context'
 import { getStoredUserSync, getCurrentUser, login as loginWithApi, logout as logoutWithApi } from '../services/api/authService'
-import { supabase } from '../services/api/supabaseClient'
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(getStoredUserSync)
@@ -9,37 +8,13 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let mounted = true
-    
-    const initAuth = async () => {
-      const currentUser = await getCurrentUser()
+    getCurrentUser().then(currentUser => {
       if (mounted) {
         setUser(currentUser)
         setIsLoading(false)
       }
-    }
-    
-    initAuth()
-
-    const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (mounted) {
-        if (session?.user) {
-          setUser({
-            id: session.user.id,
-            name: session.user.user_metadata?.name || 'Admin',
-            email: session.user.email,
-            role: session.user.user_metadata?.role || 'superadmin',
-            avatar: null
-          })
-        } else if (event === 'SIGNED_OUT') {
-          setUser(null)
-        }
-      }
     })
-
-    return () => {
-      mounted = false
-      authListener?.subscription?.unsubscribe()
-    }
+    return () => { mounted = false }
   }, [])
 
   const login = useCallback(async (credentials) => {

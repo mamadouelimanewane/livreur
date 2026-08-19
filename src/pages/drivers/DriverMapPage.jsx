@@ -145,9 +145,31 @@ export default function DriverMapPage() {
               return [...prev, { id: d.id, name: d.name || 'Inconnu', lat: d.last_lat, lng: d.last_lng, status: d.is_online ? 'online' : 'offline', vehicle: d.vehicle || 'Moto', zone: d.zone || '—', rides: 0, rating: 0 }]
             }
           })
-          // Déplacer le marqueur sur la carte
-          if (leafletRef.current && markersRef.current[d.id]) {
-            markersRef.current[d.id].setLatLng([d.last_lat, d.last_lng])
+          // Déplacer le marqueur sur la carte avec une animation fluide
+          const marker = markersRef.current[d.id]
+          if (leafletRef.current && marker) {
+            const oldPos = marker.getLatLng()
+            const newPos = [d.last_lat, d.last_lng]
+            
+            // Animation simple par interpolation (durée 1s pour correspondre au flux)
+            const duration = 1000
+            const start = performance.now()
+            
+            const animate = (now) => {
+              const elapsed = now - start
+              const progress = Math.min(elapsed / duration, 1)
+              
+              const currentLat = oldPos.lat + (newPos[0] - oldPos.lat) * progress
+              const currentLng = oldPos.lng + (newPos[1] - oldPos.lng) * progress
+              
+              marker.setLatLng([currentLat, currentLng])
+              
+              if (progress < 1) {
+                requestAnimationFrame(animate)
+              }
+            }
+            
+            requestAnimationFrame(animate)
           }
         })
         .subscribe()

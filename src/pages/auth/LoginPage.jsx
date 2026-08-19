@@ -118,7 +118,7 @@ export default function LoginPage() {
               margin: 0,
             }}
           >
-            {'LiviGo'}
+            {'LiViGo'}
           </h1>
           <p
             style={{

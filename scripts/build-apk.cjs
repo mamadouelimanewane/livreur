@@ -92,11 +92,10 @@ function buildApk(appType) {
   }
   
   // Step 5: Build APK (debug)
-  const gradlewCmd = process.platform === 'win32' ? 'gradlew.bat' : './gradlew';
-  const androidAppDir = path.join(ANDROID_DIR, 'app');
-  
+  const gradlewCmd = process.platform === 'win32' ? '.\\gradlew.bat' : './gradlew';
+
   console.log('\n🔨 Building debug APK...');
-  if (!run(`${gradlewCmd} assembleDebug`, { cwd: androidAppDir })) {
+  if (!run(`${gradlewCmd} assembleDebug`, { cwd: ANDROID_DIR })) {
     console.error('❌ Failed to build APK');
     return false;
   }

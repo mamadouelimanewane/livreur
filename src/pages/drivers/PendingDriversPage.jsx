@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { FiTruck, FiDownload, FiInfo, FiCheck, FiX } from 'react-icons/fi'
 import { PageHeader, Btn, FilterBar, Select, TextInput, Badge } from '../../components/PageLayout'
-import { getPendingDrivers } from '../../services/api/driversService'
+import { getPendingDrivers, approveDriver, rejectDriver } from '../../services/api/driversService'
 
 export default function PendingDriversPage() {
   const [drivers, setDrivers] = useState([])
@@ -38,6 +38,29 @@ export default function PendingDriversPage() {
       isMounted = false
     }
   }, [])
+
+  const handleApprove = async (id) => {
+    if (window.confirm("Approuver ce conducteur ?")) {
+      try {
+        await approveDriver(id)
+        setDrivers(prev => prev.filter(d => d.id !== id))
+      } catch (err) {
+        alert("Erreur lors de l'approbation: " + err.message)
+      }
+    }
+  }
+
+  const handleReject = async (id) => {
+    const reason = window.prompt("Raison du rejet:")
+    if (reason !== null) {
+      try {
+        await rejectDriver(id, reason)
+        setDrivers(prev => prev.filter(d => d.id !== id))
+      } catch (err) {
+        alert("Erreur lors du rejet: " + err.message)
+      }
+    }
+  }
 
   const zones = ['Toutes zones', ...new Set(drivers.map(driver => driver.zone))]
   const normalizedSearch = search.trim().toLowerCase()
@@ -123,8 +146,8 @@ export default function PendingDriversPage() {
                     <td style={{ padding: '10px 14px', fontSize: 13, color: '#718096' }}>{driver.submittedDate}</td>
                     <td style={{ padding: '10px 14px' }}>
                       <div style={{ display: 'flex', gap: 5 }}>
-                        <button style={{ padding: '4px 10px', background: '#2ed8a3', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}><FiCheck size={12} /> Approuver</button>
-                        <button style={{ padding: '4px 10px', background: '#ff5370', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}><FiX size={12} /> Rejeter</button>
+                        <button onClick={() => handleApprove(driver.id)} style={{ padding: '4px 10px', background: '#2ed8a3', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}><FiCheck size={12} /> Approuver</button>
+                        <button onClick={() => handleReject(driver.id)} style={{ padding: '4px 10px', background: '#ff5370', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}><FiX size={12} /> Rejeter</button>
                       </div>
                     </td>
                   </tr>

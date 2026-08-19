@@ -232,3 +232,5 @@ export function Card({ children, style = {} }) {
     </div>
   )
 }
+
+export const Panel = Card
