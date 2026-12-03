@@ -39,13 +39,40 @@ L'application native ne reconstruit pas une interface mobile complete : elle cha
 
 ### Donnees et services
 
-Le refactor en cours deplace progressivement les donnees ecran vers une couche `src/services/api/` avec des mocks partages dans `src/data/mockApiData.js`.
+Les ecrans s'appuient sur une couche `src/services/api/` qui appelle le backend Express + PostgreSQL du dossier `server/` via `apiClient` (`/api`, proxifie par Vite en developpement).
 
 Aujourd'hui :
 
-- l'auth admin reste simulee via `localStorage` ;
-- plusieurs listings (utilisateurs, conducteurs, courses, support, mobile) reposent encore sur des mocks ;
-- il n'y a pas encore de backend branche dans ce depot.
+- l'authentification passe par l'API (`POST /api/auth/login`, jeton JWT) ; aucun identifiant n'est present dans le bundle client ;
+- toutes les routes `/api/*` hors sante et connexion exigent un jeton `Authorization: Bearer <jeton>` ;
+- une partie des services (`livipass`, `livistars`, `livivoice`, `livigreen`, `livimoto`, `livicommunity`, `livishare`, `liviflex`, `liviprotect`) reste simulee, et plusieurs ecrans de parametrage ne sont pas encore branches ;
+- Supabase n'est plus utilise pour l'auth mais reste present dans `realtimeService`/`supabaseClient`.
+
+### Authentification
+
+1. Definir `JWT_SECRET` dans `.env` (obligatoire : le serveur refuse de demarrer sans, 16 caracteres minimum) :
+
+```bash
+node -e "console.log('JWT_SECRET='+require('crypto').randomBytes(48).toString('hex'))" >> .env
+```
+
+2. Initialiser la base, qui hache aussi les mots de passe de demonstration :
+
+```bash
+npm run migrate
+```
+
+3. Comptes de demonstration (a remplacer avant toute mise en production) :
+
+| Cible | Email | Mot de passe |
+|---|---|---|
+| Admin / back-office | `admin@livigo.sn` | `admin123` |
+| Admin (manager) | `manager@livigo.sn` | `manager123` |
+| Admin (support) | `support@livigo.sn` | `support123` |
+| Client | `fatou.diallo@gmail.com` | `demo123` |
+| Conducteur | `oumar.sall@gmail.com` | `demo123` |
+
+Les mots de passe stockes en clair par d'anciennes installations sont convertis en hachage bcrypt automatiquement a la premiere connexion reussie.
 
 ## Installation
 
@@ -63,6 +90,16 @@ npm install
 ```
 
 ## Scripts utiles
+
+### Backend
+
+```bash
+npm run migrate   # cree les tables et les donnees de demonstration
+npm run server    # API Express sur http://localhost:3001
+npm run dev:full  # API + front Vite en parallele
+```
+
+Sans serveur API demarre, le front affiche des listes vides : l'authentification et les donnees passent toutes par `/api`.
 
 ### Web
 
@@ -168,6 +205,10 @@ Pour le dev Expo/WebView, l'application utilise par defaut `http://10.0.2.2:5173
 Si vous devez viser une autre machine ou un autre port, vous pouvez definir `APP_WEB_DEV_URL`
 avant `expo start`.
 
+Un APK ne peut pas joindre `/api` en relatif : definissez `VITE_API_BASE_URL`
+(par exemple `https://api.livigo.sn/api`) avant `npm run mobile:user` / `mobile:driver`,
+sinon l'application se connecte mais toutes les donnees sont vides.
+
 ## Etat actuel
 
 Ce projet est adapte pour :
@@ -178,9 +219,9 @@ Ce projet est adapte pour :
 
 Ce projet n'est pas encore industrialise sur les sujets suivants :
 
-- authentification reelle ;
-- permissions serveur ;
-- persistance backend ;
+- permissions fines par role (`restrictTo` existe mais n'est pas applique route par route) ;
+- ecrans de parametrage non branches (zones, tarifs, roles, e-mails…) ;
+- services et fonctionnalites encore simules ;
 - tests automatises ;
 - strategie mobile native avancee.
 
