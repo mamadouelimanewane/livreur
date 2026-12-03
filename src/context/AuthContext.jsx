@@ -8,17 +8,19 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let mounted = true
-    getCurrentUser().then(currentUser => {
-      if (mounted) {
-        setUser(currentUser)
-        setIsLoading(false)
-      }
-    })
+
+    // La session est validée par le serveur : un jeton expiré ou un compte
+    // supprimé déconnecte l'utilisateur, même si le stockage local est intact.
+    getCurrentUser()
+      .then(currentUser => { if (mounted) setUser(currentUser) })
+      .catch(() => { if (mounted) setUser(null) })
+      .finally(() => { if (mounted) setIsLoading(false) })
+
     return () => { mounted = false }
   }, [])
 
-  const login = useCallback(async (credentials) => {
-    const userData = await loginWithApi(credentials)
+  const login = useCallback(async (credentials, target) => {
+    const userData = await loginWithApi(credentials, target)
     setUser(userData)
     return userData
   }, [])

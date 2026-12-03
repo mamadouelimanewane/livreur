@@ -58,10 +58,10 @@ export default function LoginPage() {
     }
     setLoading(true)
     try {
-      await login({ email, password })
+      await login({ email, password }, APP_TARGET)
       navigate(config.redirect, { replace: true })
-    } catch {
-      setError('Identifiants invalides.')
+    } catch (err) {
+      setError(err?.message || 'Identifiants invalides.')
     } finally {
       setLoading(false)
     }

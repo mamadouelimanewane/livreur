@@ -1,10 +1,9 @@
 import { Router } from 'express'
 import bcrypt from 'bcryptjs'
-import jwt from 'jsonwebtoken'
 import sql from '../db-postgres.js'
+import { signToken, verifyToken } from '../middleware/auth.js'
 
 const router = Router()
-const JWT_SECRET = process.env.JWT_SECRET || 'livigo-super-secret-key-12345'
 
 // S'assurer que les colonnes de mot de passe existent
 try {
@@ -14,16 +13,42 @@ try {
   console.warn("Champs de mot de passe déjà présents ou erreur d'alter:", e.message)
 }
 
+const ROUNDS = 10
+const MIN_PASSWORD = 6
+
+/**
+ * Vérifie un mot de passe et migre à la volée les mots de passe hérités
+ * stockés en clair (jeu de démonstration) vers un hachage bcrypt.
+ * Retourne true si l'authentification est valide.
+ */
+async function checkPassword(kind, row, password) {
+  if (!row || typeof row.password !== 'string' || row.password.length === 0) return false
+
+  if (row.password.startsWith('$2')) {
+    return bcrypt.compare(password, row.password)
+  }
+
+  // Mot de passe historique en clair : on compare une seule fois, puis on hache.
+  if (row.password !== password) return false
+
+  const hash = await bcrypt.hash(password, ROUNDS)
+  if (kind === 'driver')      await sql`UPDATE drivers SET password = ${hash} WHERE id = ${row.id}`
+  else if (kind === 'user')   await sql`UPDATE users   SET password = ${hash} WHERE id = ${row.id}`
+  else                        await sql`UPDATE admins  SET password = ${hash} WHERE id = ${row.id}`
+  return true
+}
+
 // 1. INSCRIPTION CLIENT (POST /api/auth/register-user)
 router.post('/register-user', async (req, res) => {
   try {
     const { name, phone, email, password, zone } = req.body
     if (!email || !password || !name) return res.status(400).json({ error: 'Champs obligatoires manquants' })
+    if (String(password).length < MIN_PASSWORD) return res.status(400).json({ error: `Mot de passe trop court (${MIN_PASSWORD} caractères minimum)` })
 
     const [existing] = await sql`SELECT id FROM users WHERE email = ${email}`
     if (existing) return res.status(400).json({ error: 'Cet email est déjà utilisé' })
 
-    const hashedPassword = await bcrypt.hash(password, 10)
+    const hashedPassword = await bcrypt.hash(password, ROUNDS)
     const id = `USR-${Date.now().toString(36).toUpperCase()}`
 
     const [user] = await sql`
@@ -40,11 +65,12 @@ router.post('/register-driver', async (req, res) => {
   try {
     const { name, phone, email, password, zone, vehicle, vehicle_type, brand, plate, year } = req.body
     if (!email || !password || !name) return res.status(400).json({ error: 'Champs obligatoires manquants' })
+    if (String(password).length < MIN_PASSWORD) return res.status(400).json({ error: `Mot de passe trop court (${MIN_PASSWORD} caractères minimum)` })
 
     const [existing] = await sql`SELECT id FROM drivers WHERE email = ${email}`
     if (existing) return res.status(400).json({ error: 'Cet email est déjà utilisé' })
 
-    const hashedPassword = await bcrypt.hash(password, 10)
+    const hashedPassword = await bcrypt.hash(password, ROUNDS)
     const id = `DRV-${Date.now().toString(36).toUpperCase()}`
 
     const [driver] = await sql`
@@ -64,16 +90,11 @@ router.post('/login-user', async (req, res) => {
     if (!email || !password) return res.status(400).json({ error: 'Email et mot de passe requis' })
 
     const [user] = await sql`SELECT * FROM users WHERE email = ${email}`
-    if (!user) return res.status(401).json({ error: 'Identifiants invalides' })
+    if (!user || !(await checkPassword('user', user, password))) {
+      return res.status(401).json({ error: 'Identifiants invalides' })
+    }
 
-    // Si le mot de passe est en clair (seed de démo) ou haché
-    const isValid = user.password.startsWith('$2') 
-      ? await bcrypt.compare(password, user.password)
-      : password === user.password
-
-    if (!isValid) return res.status(401).json({ error: 'Identifiants invalides' })
-
-    const token = jwt.sign({ id: user.id, role: 'user', email: user.email }, JWT_SECRET, { expiresIn: '7d' })
+    const token = signToken({ id: user.id, role: 'user', email: user.email }, '7d')
     const { password: _, ...userInfo } = user
     res.json({ user: userInfo, token })
   } catch (err) { res.status(500).json({ error: err.message }) }
@@ -86,15 +107,11 @@ router.post('/login-driver', async (req, res) => {
     if (!email || !password) return res.status(400).json({ error: 'Email et mot de passe requis' })
 
     const [driver] = await sql`SELECT * FROM drivers WHERE email = ${email}`
-    if (!driver) return res.status(401).json({ error: 'Identifiants invalides' })
+    if (!driver || !(await checkPassword('driver', driver, password))) {
+      return res.status(401).json({ error: 'Identifiants invalides' })
+    }
 
-    const isValid = driver.password && driver.password.startsWith('$2') 
-      ? await bcrypt.compare(password, driver.password)
-      : password === driver.password
-
-    if (!isValid) return res.status(401).json({ error: 'Identifiants invalides' })
-
-    const token = jwt.sign({ id: driver.id, role: 'driver', email: driver.email }, JWT_SECRET, { expiresIn: '7d' })
+    const token = signToken({ id: driver.id, role: 'driver', email: driver.email }, '7d')
     const { password: _, ...driverInfo } = driver
     res.json({ user: driverInfo, token })
   } catch (err) { res.status(500).json({ error: err.message }) }
@@ -107,17 +124,32 @@ router.post('/login', async (req, res) => {
     if (!email || !password) return res.status(400).json({ error: 'Email et mot de passe requis' })
 
     const [admin] = await sql`SELECT * FROM admins WHERE email = ${email}`
-    if (!admin) return res.status(401).json({ error: 'Identifiants invalides' })
+    if (!admin || !(await checkPassword('admin', admin, password))) {
+      return res.status(401).json({ error: 'Identifiants invalides' })
+    }
 
-    const isValid = admin.password.startsWith('$2') 
-      ? await bcrypt.compare(password, admin.password)
-      : password === admin.password
-
-    if (!isValid) return res.status(401).json({ error: 'Identifiants invalides' })
-
-    const token = jwt.sign({ id: admin.id, role: admin.role, email: admin.email }, JWT_SECRET, { expiresIn: '2d' })
+    const token = signToken({ id: admin.id, role: admin.role, email: admin.email }, '2d')
     const { password: _, ...adminInfo } = admin
     res.json({ user: adminInfo, token })
+  } catch (err) { res.status(500).json({ error: err.message }) }
+})
+
+// 6. SESSION COURANTE (GET /api/auth/me) — protégé
+router.get('/me', verifyToken, async (req, res) => {
+  try {
+    const { id, role } = req.user
+    let row
+    if (role === 'driver') {
+      ;[row] = await sql`SELECT * FROM drivers WHERE id = ${id}`
+    } else if (role === 'user') {
+      ;[row] = await sql`SELECT * FROM users WHERE id = ${id}`
+    } else {
+      ;[row] = await sql`SELECT * FROM admins WHERE id = ${id}`
+    }
+    if (!row) return res.status(401).json({ error: 'Compte introuvable ou supprimé' })
+
+    const { password: _, ...userInfo } = row
+    res.json({ user: userInfo })
   } catch (err) { res.status(500).json({ error: err.message }) }
 })
 

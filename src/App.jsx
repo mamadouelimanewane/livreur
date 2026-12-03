@@ -131,8 +131,20 @@ import DarkModePreviewPage from './pages/settings/DarkModePreviewPage'
 /* --------------------------------------------------
    Protected route wrapper
 -------------------------------------------------- */
+function SessionLoader() {
+  return (
+    <div style={{
+      minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
+      background: '#f4f6f9', color: '#64748b', fontSize: 14, fontWeight: 600,
+    }}>
+      Chargement de la session…
+    </div>
+  )
+}
+
 function RequireAuth({ children }) {
-  const { user } = useAuth()
+  const { user, isLoading } = useAuth()
+  if (isLoading) return <SessionLoader />
   if (!user) return <Navigate to="/login" replace />
   return children
 }
@@ -145,9 +157,9 @@ export default function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/" element={<AppLauncher />} />
 
-      {/* Mobile apps without admin layout */}
-      <Route path="/mobile/user" element={<MobileUserApp />} />
-      <Route path="/mobile/driver" element={<MobileDriverApp />} />
+      {/* Applications mobiles : elles consomment l'API protégée, donc session requise */}
+      <Route path="/mobile/user" element={<RequireAuth><MobileUserApp /></RequireAuth>} />
+      <Route path="/mobile/driver" element={<RequireAuth><MobileDriverApp /></RequireAuth>} />
 
       {/* Protected routes inside AdminLayout */}
       <Route

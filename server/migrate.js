@@ -3,6 +3,7 @@
  * Exécuter une seule fois : node server/migrate.js
  */
 import 'dotenv/config'
+import bcrypt from 'bcryptjs'
 import { neon } from '@neondatabase/serverless'
 
 // Supprimer channel_binding=require incompatible avec Node.js
@@ -152,6 +153,11 @@ async function migrate() {
   console.log('✅ Tables créées.')
   console.log('🌱 Insertion des données de démo...')
 
+  // Colonnes d'authentification (mots de passe hachés)
+  await sql`ALTER TABLE admins  ADD COLUMN IF NOT EXISTS password TEXT`
+  await sql`ALTER TABLE users   ADD COLUMN IF NOT EXISTS password TEXT`
+  await sql`ALTER TABLE drivers ADD COLUMN IF NOT EXISTS password TEXT`
+
   // Admins
   await sql`
     INSERT INTO admins (id, email, password, name, role) VALUES
@@ -160,6 +166,17 @@ async function migrate() {
       ('ADM-003', 'support@livigo.sn', 'support123', 'Équipe Support',        'support')
     ON CONFLICT (id) DO NOTHING
   `
+
+  // Hachage des mots de passe de démonstration encore stockés en clair.
+  // Idempotent : ne touche que les comptes de démo dont le mot de passe n'est pas déjà un hachage bcrypt.
+  for (const [email, clear] of [
+    ['admin@livigo.sn',   'admin123'],
+    ['manager@livigo.sn', 'manager123'],
+    ['support@livigo.sn', 'support123'],
+  ]) {
+    const hash = await bcrypt.hash(clear, 10)
+    await sql`UPDATE admins SET password = ${hash} WHERE email = ${email} AND password NOT LIKE '$2%'`
+  }
 
   // Conducteurs
   await sql`
@@ -197,6 +214,14 @@ async function migrate() {
       ('USR-010', 'Astou Dieye',   '+221 70 012 34 56', 'astou.dieye@gmail.com',     'Sénégal', 'Parcelles',    8900,  15, 'Actif')
     ON CONFLICT (id) DO NOTHING
   `
+
+  // Comptes de démonstration sans mot de passe : on leur en attribue un (haché),
+  // sinon ils ne peuvent pas se connecter via /api/auth/login-user|login-driver.
+  {
+    const demoHash = await bcrypt.hash('demo123', 10)
+    await sql`UPDATE users   SET password = ${demoHash} WHERE password IS NULL`
+    await sql`UPDATE drivers SET password = ${demoHash} WHERE password IS NULL`
+  }
 
   // Courses
   await sql`

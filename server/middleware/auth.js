@@ -1,20 +1,39 @@
 import jwt from 'jsonwebtoken'
 
-const JWT_SECRET = process.env.JWT_SECRET || 'livigo-super-secret-key-12345'
+/**
+ * Secret JWT : obligatoire.
+ * Un secret par défaut rendrait les jetons forgeables et identiques
+ * d'un environnement à l'autre. On refuse donc de démarrer sans lui.
+ */
+export const JWT_SECRET = process.env.JWT_SECRET
+
+if (!JWT_SECRET || JWT_SECRET.length < 16) {
+  console.error(
+    '\n❌ JWT_SECRET absent ou trop court (16 caractères minimum).\n' +
+    '   Ajoutez-le dans .env, par exemple :\n' +
+    "   node -e \"console.log('JWT_SECRET='+require('crypto').randomBytes(48).toString('hex'))\" >> .env\n"
+  )
+  process.exit(1)
+}
+
+export function signToken(payload, expiresIn) {
+  return jwt.sign(payload, JWT_SECRET, { expiresIn })
+}
 
 export function verifyToken(req, res, next) {
   const authHeader = req.headers['authorization']
   if (!authHeader) return res.status(401).json({ error: 'Accès refusé. Jeton manquant.' })
 
-  const token = authHeader.split(' ')[1]
-  if (!token) return res.status(401).json({ error: 'Accès refusé. Format de jeton invalide.' })
+  const [scheme, token] = authHeader.split(' ')
+  if (scheme !== 'Bearer' || !token) {
+    return res.status(401).json({ error: 'Accès refusé. En-tête attendu : "Bearer <jeton>".' })
+  }
 
   try {
-    const verified = jwt.verify(token, JWT_SECRET)
-    req.user = verified
+    req.user = jwt.verify(token, JWT_SECRET)
     next()
-  } catch (err) {
-    res.status(403).json({ error: 'Jeton invalide ou expiré.' })
+  } catch {
+    res.status(401).json({ error: 'Jeton invalide ou expiré.' })
   }
 }
 
