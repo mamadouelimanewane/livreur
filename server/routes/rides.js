@@ -139,6 +139,20 @@ router.put('/:id', async (req, res) => {
       }
     }
 
+    // --- Verrou d'idempotence : une seule requête peut clôturer la course ---
+    // Sans lui, deux appels simultanés créditaient deux fois le portefeuille du conducteur.
+    const completing = status === 'Terminée' && oldRide.status !== 'Terminée'
+    if (completing) {
+      const claimed = await sql`
+        UPDATE rides SET status = 'Terminée'
+        WHERE id = ${req.params.id} AND status <> 'Terminée'
+        RETURNING id
+      `
+      if (claimed.length === 0) {
+        return res.status(409).json({ error: 'Course déjà terminée : opération ignorée (pas de double crédit).' })
+      }
+    }
+
     let arrived_at = arrivedAtBody || oldRide.arrived_at
     let started_at = startedAtBody || oldRide.started_at
     let waiting_time_seconds = oldRide.waiting_time_seconds || 0
@@ -187,7 +201,7 @@ router.put('/:id', async (req, res) => {
       WHERE id = ${req.params.id} RETURNING *
     `
 
-    if (oldRide.status !== 'Terminée' && status === 'Terminée') {
+    if (completing) {
       const finalDriverId = ride.driver_id || oldRide.driver_id
       if (finalDriverId) {
         const finalPrice = ride.price || oldRide.price || 0
